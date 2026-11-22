@@ -64,7 +64,7 @@ For the frontend alone, run the backend and then `npm run dev` in `web/`.
 ## Test
 
 ```sh
-TEST_DATABASE_URL='postgres://…' go test ./...   # needs a throwaway Postgres, because it drops the workbench schema
+make test                                        # Go and web tests; needs nothing running
 (cd web && npm run test:ux)                      # isolated browser UX checks, mocked APIs
 (cd web && npm test)                             # the stream reducer, output extraction and Chinese coverage
 
