@@ -5,8 +5,10 @@ For coding agents working in this repo. The web app people work in: conversation
 ## Build and test
 
 ```bash
-go build ./... && go vet ./... && go test ./...
-cd web && npm ci && npm run check && npm test
+make deps      # web/ packages
+make lint      # go vet, gofmt, and tsc in web/
+make test      # every test; needs nothing running
+make ci        # what CI runs: ci-go and ci-web
 ```
 
 ## Read first
