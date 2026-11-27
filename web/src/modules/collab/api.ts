@@ -20,8 +20,6 @@ export type Item = {
 	updated_at: string;
 	/** What the caller may do to it. Only a single read has it. */
 	can?: Can;
-	/** A send the person's assistant suggested. Only owners get it. */
-	suggestion?: { to: string; note: string; at: string };
 	/** Offers on it nobody has answered. Only a single read has it. */
 	pending_offers?: Offer[];
 	/** Agent teammates told about it lately that haven't acted since. Only a single read has it. */
@@ -164,7 +162,6 @@ export const addComment = (id: string, body: string, mentions: string[] = []) =>
 /** Collab takes the title and kind from the URL when they're left out. */
 export const addLink = (id: string, link: { url: string; title?: string; kind?: LinkKind }) => postJSON<ItemLink>(`${base}/work-items/${id}/links`, link);
 export const removeLink = (id: string, link: string) => send<void>("DELETE", `/work-items/${id}/links/${link}`);
-export const dismissSuggestion = (id: string) => send<void>("DELETE", `/work-items/${id}/suggestion`);
 export const sendItem = (id: string, body: Record<string, unknown>) => postJSON<Offer>(`${base}/work-items/${id}/send`, body);
 /** Finish the caller's stage: pass to the next, or send back with what to fix. */
 export const advanceItem = (id: string, result: "pass" | "changes", note: string, to?: string) => postJSON<Item>(`${base}/work-items/${id}/advance`, { result, note, to });

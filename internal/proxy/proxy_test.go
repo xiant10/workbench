@@ -114,6 +114,11 @@ func TestModuleMapsPathAndKeepsQuery(t *testing.T) {
 	if got != "/v1/offers?box=inbox" {
 		t.Errorf("upstream got %q", got)
 	}
+	// The web kit's ontology client names the version itself.
+	p.Module(httptest.NewRecorder(), httptest.NewRequest("GET", "/api/modules/collab/v1/ontology", nil), "collab", "v1/ontology", "token")
+	if got != "/v1/ontology" {
+		t.Errorf("upstream got %q", got)
+	}
 }
 
 func TestUnknownModule(t *testing.T) {

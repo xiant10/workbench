@@ -16,6 +16,7 @@ import { eventLabel, eventKey } from "./events.ts";
 import { PersonPicker } from "./PersonPicker.tsx";
 import { SendDialog } from "./SendDialog.tsx";
 import { TaskLinks } from "./TaskLinks.tsx";
+import { Drafts } from "../../shell/Drafts.tsx";
 import { TaskStatus } from "./TaskStatus.tsx";
 import { usePeople } from "./usePeople.ts";
 import { TaskWorkflow } from "./Workflow.tsx";
@@ -279,6 +280,7 @@ function TaskEditor({ item }: { item: Item }) {
 				</p>
 			)}
 			<TaskStatus item={item} onReply={() => commentBox.current?.focus()} />
+			<Drafts object={`collab:work_item:${item.id}`} />
 			<TaskWorkflow item={item} />
 			<div className="task-layout">
 				<div className="task-main">

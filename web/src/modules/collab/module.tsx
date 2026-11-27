@@ -11,6 +11,12 @@ import { SendDialog } from "./SendDialog.tsx";
 import { SessionTaskChip } from "./TaskChip.tsx";
 import { TaskPage } from "./TaskPage.tsx";
 import { TasksPage } from "./TasksPage.tsx";
+import { usePeople } from "./usePeople.ts";
+
+/** A person's name from collab's directory, for the shell's drafts. */
+function PersonName({ id }: { id: string }) {
+	return <>{usePeople().name(id)}</>;
+}
 
 /** People's work, from `t10-collab`. */
 export const collab: WorkbenchModule = {
@@ -33,6 +39,7 @@ export const collab: WorkbenchModule = {
 	onNotifications: (client: QueryClient) => void client.invalidateQueries({ queryKey: ["offers"] }),
 	HomeRows,
 	WaitingRows,
+	PersonName,
 	// Who a manager sees follows the org tree, so it sits beside it.
 	admin: { joins: "organization", Settings: ManagerVisibility },
 	resultAction: { label: "Send as task", icon: Inbox, Dialog: SendDialog },

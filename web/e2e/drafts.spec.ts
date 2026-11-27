@@ -1,0 +1,114 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// "For you to confirm": every module's drafts on Home, and a task's drafts on its page. Everything under /api is
+// mocked, so this needs only the page: collab and another module serve the ontology, and one module is down.
+const now = Date.now();
+const iso = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+const descriptor = (module: string, actions: Record<string, unknown>) => ({
+	module, version: 1, object_types: { work_item: { label: "Task", label_zh: "任务", title: "title", implements: [], properties: {}, links: {} } },
+	action_types: actions, restricted: [], interfaces: [], events: {}, tenant: { revision: 1 },
+});
+const send = {
+	label: "Send", label_zh: "转交", on: "work_item", permission: "work:send", idempotent: false, undo: false, agent: "propose",
+	params: { to: { type: "ref", to: "auth:user", name: "To", name_zh: "转给" }, note: { type: "text", name: "Note", name_zh: "附言" } },
+};
+const followup = { label: "New follow-up", label_zh: "新建跟进", permission: "x", idempotent: false, undo: false, agent: "propose", params: { title: { type: "string", name: "Title" } } };
+
+type State = { proposals: Record<string, unknown>[]; confirmed: string[]; stale: boolean; language?: "en" | "zh-Hans" };
+
+async function open(page: Page, path: string, state: State) {
+	// A click asks whether the sign-in still holds.
+	await page.route("**/auth/session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
+	await page.route("**/api/**", (route) => {
+		const request = route.request();
+		const { pathname } = new URL(request.url());
+		const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+		if (pathname === "/api/me") return json({ user_id: "usr_a", display_name: "Wei", sign_in_name: "wei", active_tenant: "ten_a", tenants: [{ id: "ten_a", name: "Acme", role: "member" }] });
+		if (pathname === "/api/config") {
+			return json({
+				agents: ["assistant"], profiles: ["chat"], voice: false, account_url: "http://auth.test/v1/account", unavailable_modules: [],
+				modules: [
+					{ id: "collab", api_version: 1, features: ["attention", "ontology"] },
+					{ id: "property", api_version: 1, features: ["ontology"] },
+					{ id: "facilities", api_version: 1, features: ["ontology"] },
+				],
+			});
+		}
+		if (pathname === "/api/preferences") return json({ language: state.language ?? "en", languages: ["en", "zh-Hans"] });
+		if (pathname === "/api/modules/collab/v1/module") return json({ id: "collab", api_version: 1, features: ["ontology"] });
+		if (pathname === "/api/modules/collab/v1/ontology") return json(descriptor("collab", { "work_item.send": send }));
+		if (pathname === "/api/modules/collab/v1/proposals") return json({ proposals: state.proposals });
+		if (pathname === "/api/modules/collab/v1/objects/resolve") return json({ objects: [{ ref: "collab:work_item:wi_1", type: "work_item", title: "Quote for Contoso", actions: [] }] });
+		if (pathname === "/api/modules/collab/v1/objects/work_item/wi_1") return json({ ref: "collab:work_item:wi_1", type: "work_item", title: "Quote for Contoso", revision: 4, properties: {}, actions: [] });
+		if (pathname === "/api/modules/collab/v1/proposals/prp_send/confirm") {
+			const body = request.postDataJSON() as { revision?: number };
+			if (state.stale && body.revision !== 4) return json({ error: "stale_revision", message: "" }, 409);
+			state.confirmed.push(`prp_send@${body.revision ?? "drafted"}`);
+			state.proposals = state.proposals.filter((p) => p.id !== "prp_send");
+			return json({ object: null });
+		}
+		if (pathname === "/api/modules/collab/v1/proposals/prp_send/dismiss") {
+			state.proposals = state.proposals.filter((p) => p.id !== "prp_send");
+			return route.fulfill({ status: 204 });
+		}
+		if (pathname === "/api/modules/property/v1/module") return json({ id: "property", api_version: 1, features: ["ontology"] });
+		if (pathname === "/api/modules/property/v1/ontology") return json(descriptor("property", { "followup.create": followup }));
+		if (pathname === "/api/modules/property/v1/proposals") return json({ proposals: [{ id: "prp_f", action: "followup.create", params: { title: "Call back" }, agent: "agent-ti", created_at: iso(30), expires_at: iso(-10_000) }] });
+		if (pathname.startsWith("/api/modules/facilities/")) return json({ error: "unavailable" }, 503);
+		if (pathname === "/api/modules/collab/people") return json({ people: [{ user_id: "usr_bob", display_name: "Bob Li" }] });
+		if (pathname === "/api/modules/collab/work-items/wi_1") {
+			return json({ id: "wi_1", title: "Quote for Contoso", description: "", status: "todo", priority: "normal", due_at: null, creator_id: "usr_a", version: 4, owners: ["usr_a"], collaborators: [], created_at: iso(60), updated_at: iso(1), links: [], type: "collab.task", type_version: 1, fields: {}, visibility: "team", can: { edit: true, send: true } });
+		}
+		if (pathname.endsWith("/notifications")) return json({ notifications: [], cursor: "" });
+		if (pathname.startsWith("/api/modules/")) return json({ items: [], people: [], units: [], comments: [], events: [], offers: [], approvals: [], automations: [] });
+		const method = request.headers()["agent-method"];
+		return json({ jsonrpc: "2.0", id: 1, result: method === "agents.list" ? { agents: [{ name: "assistant" }] } : method === "session.list" ? { sessions: [] } : {} });
+	});
+	await page.goto(path);
+}
+
+const sendDraft = { id: "prp_send", action: "work_item.send", object: "collab:work_item:wi_1", revision: 2, params: { to: "auth:user:usr_bob", note: "You know Contoso" }, agent: "agent-ti", created_at: iso(5), expires_at: iso(-10_000) };
+
+test("Home shows every module's drafts, names whom a send is for, and confirms one", async ({ page }) => {
+	const state: State = { proposals: [sendDraft], confirmed: [], stale: false };
+	await open(page, "/t/ten_a/", state);
+	const drafts = page.locator("section", { has: page.getByRole("heading", { name: "For you to confirm" }) });
+	const card = drafts.getByRole("article", { name: "Send" });
+	await expect(card.getByRole("link", { name: "Task · Quote for Contoso" })).toHaveAttribute("href", "/t/ten_a/tasks/wi_1");
+	await expect(card.getByText("Bob Li")).toBeVisible();
+	await expect(card.getByText("You know Contoso")).toBeVisible();
+	await expect(drafts.getByRole("article", { name: "New follow-up" })).toBeVisible();
+	await expect(drafts.getByText("Some drafts couldn't be loaded: facilities.")).toBeVisible();
+	await card.getByRole("button", { name: "Confirm" }).click();
+	await expect(drafts.getByRole("article", { name: "Send" })).toHaveCount(0);
+	expect(state.confirmed).toEqual(["prp_send@drafted"]);
+});
+
+test("a draft whose task changed says so, and is confirmed anyway with the task as it is now", async ({ page }) => {
+	const state: State = { proposals: [sendDraft], confirmed: [], stale: true };
+	await open(page, "/t/ten_a/", state);
+	const card = page.getByRole("article", { name: "Send" });
+	await card.getByRole("button", { name: "Confirm" }).click();
+	await expect(card.getByRole("alert")).toHaveText("This changed since it was drafted. Check it, then confirm anyway or dismiss it.");
+	await card.getByRole("button", { name: "Confirm anyway" }).click();
+	await expect(page.getByRole("article", { name: "Send" })).toHaveCount(0);
+	expect(state.confirmed).toEqual(["prp_send@4"]);
+});
+
+test("a task's page shows the drafts about it, and dismissing one changes nothing else", async ({ page }) => {
+	const state: State = { proposals: [sendDraft], confirmed: [], stale: false };
+	await open(page, "/t/ten_a/tasks/wi_1", state);
+	const card = page.getByRole("article", { name: "Send" });
+	await expect(card).toBeVisible();
+	await expect(page.getByRole("article", { name: "New follow-up" })).toHaveCount(0);
+	await card.getByRole("button", { name: "Dismiss" }).click();
+	await expect(page.getByRole("article", { name: "Send" })).toHaveCount(0);
+	expect(state.confirmed).toEqual([]);
+});
+
+test("the drafts read in Chinese", async ({ page }) => {
+	await open(page, "/t/ten_a/", { proposals: [sendDraft], confirmed: [], stale: false, language: "zh-Hans" });
+	const drafts = page.locator("section", { has: page.getByRole("heading", { name: "待您确认" }) });
+	await expect(drafts.getByRole("article", { name: "转交" })).toBeVisible();
+	await expect(drafts.getByText("转给")).toBeVisible();
+});

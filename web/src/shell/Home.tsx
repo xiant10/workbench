@@ -10,6 +10,7 @@ import { type SessionInfo, startConversation, titleOf } from "../lib/agent.ts";
 import { useI18n } from "../lib/i18n.tsx";
 import { load } from "../lib/storage.ts";
 import { useModules, useResultAction } from "../modules/index.tsx";
+import { Drafts } from "./Drafts.tsx";
 import { Setup } from "./Setup.tsx";
 import { displayName, useRefreshSessions, useSessions, useWorkspace } from "./workspace.ts";
 
@@ -117,6 +118,7 @@ export function Home() {
 				))}
 			</ul>
 			{isAdmin && <Setup />}
+			<Drafts />
 			{(
 				<section className="always">
 					<h2>{t("Needs you")}</h2>

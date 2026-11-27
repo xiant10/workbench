@@ -54,14 +54,13 @@ export function ApprovalCard({ approval, onTask = false }: { approval: Approval;
 			case "work_update": return t("{who} wants to change {title}", { who, title });
 			case "work_comment": return t("{who} wants to comment on {title}", { who, title });
 			case "work_send": return t("{who} wants to send {title} to {name}", { who, title, name: name(String(values.to ?? "")) });
-			case "work_suggest": return t("{who} wants to suggest sending {title} to {name}", { who, title, name: name(String(values.to ?? "")) });
 			default: return t("{who} wants to use {tool}", { who, tool: `${approval.server}/${approval.tool}` });
 		}
 	})();
 	const changes = approval.tool === "work_update" ? FIELDS.filter(([field]) => field in values) : [];
 	const before = (field: (typeof FIELDS)[number][0]) => (item.data === undefined ? undefined : (item.data[field as keyof Item] as unknown));
 	// The words above say which task, and to whom. What a comment or a note says is shown as text.
-	const quoted = itemId === undefined ? undefined : approval.tool === "work_comment" ? values.body : approval.tool === "work_send" || approval.tool === "work_suggest" ? values.note : undefined;
+	const quoted = itemId === undefined ? undefined : approval.tool === "work_comment" ? values.body : approval.tool === "work_send" ? values.note : undefined;
 	const said = new Set(itemId === undefined ? [] : ["id", "version", "to", "body", "note", ...changes.map(([field]) => field)]);
 	const others = Object.entries(values).filter(([key]) => !said.has(key));
 	return (

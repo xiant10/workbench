@@ -138,7 +138,7 @@ The composer is the emphasis because it carries the state of the work. Send beco
 | Screen | Contents |
 | --- | --- |
 | Sign-in | The auth service's hosted page, reached by redirect |
-| Home | Composer, suggestions, then Needs you and Waiting on others, then recent conversations with finished ones first. See [`first-screen.md`](first-screen.md) |
+| Home | Composer, suggestions, then For you to confirm, then Needs you and Waiting on others, then recent conversations with finished ones first. See [`first-screen.md`](first-screen.md) and [drafts](#drafts) |
 | Conversation | Transcript, activity lines, composer, results panel |
 | Live call | A call bar over the same conversation, with state, live caption, mute and end. It starts from the composer, on Home as a new conversation. The call belongs to the shell, so it goes on while the person opens other pages, where the bar shows with a way back. A conversation started by voice takes its title from the first thing said, and one that ends with nothing said is deleted |
 | Search | Conversation titles first. Full-text search needs a transcript index, so it comes later |
@@ -416,7 +416,7 @@ web/src/modules/agents/  a tenant's agent settings, from t10-agent-control
 | `GET`, `POST`, `DELETE /api/agents/{agent}/agent` | Passes through to that agent's `/agent`, adding the bearer token and trace headers |
 | `GET /api/agents/{agent}/voice` | Relays a voice message's WebSocket to `ai-gateway-agent`'s `/agent/voice`, adding the bearer token |
 | `POST /api/voice/admission` | Calls room admission and returns only the room fields |
-| `/api/modules/{id}/*` | Passes through to the business module named in `MODULE_URLS`, mapping to its `/v1/*` routes |
+| `/api/modules/{id}/*` | Passes through to the business module named in `MODULE_URLS`, mapping to its `/v1/*` routes; a path that already starts with `v1/`, as the web kit's ontology client writes them, maps to the same route |
 | `POST /runner/v1/*`, `/runner/mcp` | External agent teammates' runners, with no session: to `t10-automations`' `/v1/runner/*` and the tool gateway's `/mcp/collab` (`TOOLS_URL`), with their runner key or token passed through |
 | `/api/org/{tenant}`, `/api/org/{tenant}/*` | Passes through to the auth service's `/v1/tenants/{tenant}/*`, for Administration. Only `members`, `invitations`, `units`, `grants`, `audit`, `roles` and `permission-catalog` |
 | `GET /api/config` | Agents, modules, voice, and the account address. `console_url` too, for a platform admin |
@@ -683,3 +683,11 @@ Chat tool developer docs opened on the same day:
 - [Feishu: current user info](https://open.feishu.cn/document/uAjLw4CM/ukTMukTMukTM/reference/authen-v1/user_info/get)
 
 OpenAI's pages refused the fetch, so the ChatGPT notes are from memory and approximate. Everything about t10 comes from the sibling repos' code and docs.
+
+## Drafts
+
+An assistant acting for a person drafts what other people would see, such as sending a task or commenting on it, through a module's ontology (the workspace's `contracts/ontology`). Home's **For you to confirm** (待您确认) shows every draft waiting for the person, from every module whose manifest lists `ontology`, newest first, with the record it's about, Confirm and Dismiss. A record's page shows the drafts about it: collab's task page shows the task's.
+
+- `shell/drafts.ts` loads them with the web kit's `OntologyClient`: each module's descriptor, its `GET /v1/proposals`, and the records they act on, resolved for their titles. A module that doesn't answer is named under the drafts, and the rest still show.
+- Confirm takes the draft under the person's rights now. When its record changed since it was drafted, the module answers `stale_revision`; the card says so and offers **Confirm anyway** (仍然确认), which confirms with the record's current revision.
+- `shell/Drafts.tsx` draws them, naming no module. A person in a draft, an `auth:user:` reference, is named by the first module with a `PersonName` component, which collab provides from its directory.

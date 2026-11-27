@@ -79,6 +79,11 @@ export type WorkbenchModule = {
 	records?: Record<string, string>;
 	/** Called when new notifications arrive, to refresh what they change. */
 	onNotifications?(client: QueryClient): void;
+	/**
+	 * A person's name, for an `auth:user:<id>` reference in a draft or record, from a module that has a directory of
+	 * people. The shell uses the first module that has one.
+	 */
+	PersonName?: ComponentType<{ id: string }>;
 	/** Rows for Home's "Needs you" list. */
 	HomeRows?: ComponentType;
 	/** Rows for what this person is waiting on, after every module's `HomeRows`. */

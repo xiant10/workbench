@@ -103,7 +103,7 @@ export const EXTERNAL_INTAKE_EVENTS = INTAKE_EVENTS.filter((kind) => kind !== "w
  */
 export const INTAKE_INSTRUCTION = [
 	"Something happened on a work item that concerns you. The event below names it.",
-	"Read the item with work_get and its comments with work_comments, then act by your instructions:",
+	"Read the item with work_get, its ref from the event, and its comments with work_search of type comment, filtered on item; work_workflow says where it is on a workflow. Then act by your instructions:",
 	"- Offered work: accept it with work_accept if your instructions say you take it, or decline it with work_decline and a reason.",
 	"- Your work: do it with your tools, comment what you did with work_comment, and send it back or onward with work_send when you're done.",
 	"- A comment: answer it with work_comment if it's for you.",

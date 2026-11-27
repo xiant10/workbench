@@ -263,7 +263,9 @@ func withoutUsage(body []byte) (stripped []byte, found bool, err error) {
 }
 
 // Module passes one call to a business module, mapping
-// /api/modules/<id>/x to /v1/x.
+// /api/modules/<id>/x to /v1/x. A path that already names the version, as the
+// web kit's ontology client writes them (/api/modules/<id>/v1/x), maps to the
+// same /v1/x.
 func (p *Proxy) Module(w http.ResponseWriter, r *http.Request, id, path, token string) {
 	modules := p.moduleList()
 	i := slices.IndexFunc(modules, func(m config.Agent) bool { return m.Name == id })
@@ -274,7 +276,7 @@ func (p *Proxy) Module(w http.ResponseWriter, r *http.Request, id, path, token s
 	headers := pick(r.Header)
 	headers.Set(clientHeader, clientName)
 	telemetry.Inject(r.Context(), headers)
-	p.forward(w, r, modules[i].URL.JoinPath("v1", path), headers, token)
+	p.forward(w, r, modules[i].URL.JoinPath("v1", strings.TrimPrefix(path, "v1/")), headers, token)
 }
 
 // Org passes one call from the admin pages to the auth service, mapping
