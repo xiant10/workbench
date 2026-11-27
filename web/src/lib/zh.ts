@@ -1445,6 +1445,7 @@ export const ZH: Record<string, string> = {
 	"(empty)": "（空）",
 	"Add a comment. Type @ to mention someone": "添加评论。输入 @ 可提及某人",
 	"Dismiss": "忽略",
+	"For you to confirm": "待你确认",
 	"Dismissed a suggested send": "忽略了建议的发送",
 	"For your assistant": "您的助手的运行",
 	"People to mention": "可提及的人",
