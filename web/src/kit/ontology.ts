@@ -18,9 +18,13 @@ export interface Property {
 	sensitivity?: "contact" | "identity" | "personal";
 	derived?: boolean;
 	sources?: boolean;
+	/** What it means, in English, for agents. */
+	description?: string;
+	/** On a tenant property: the value of its type's variant_by property that the objects carrying it have. */
+	variant?: string;
 }
 
-export interface Param extends Omit<Property, "derived" | "sources"> {
+export interface Param extends Omit<Property, "derived" | "sources" | "variant"> {
 	required?: boolean;
 	label?: boolean;
 }
@@ -41,6 +45,10 @@ export interface ObjectType {
 	implements: string[];
 	properties: Record<string, Property>;
 	links: Record<string, Link>;
+	/** The string and text properties a search's q matches. */
+	text_search?: string[];
+	/** The enum property that says which tenant properties (by their variant) an object carries. */
+	variant_by?: string;
 }
 
 export interface ActionType {
@@ -90,6 +98,8 @@ export interface ObjectAnswer {
 	actions: ActionState[];
 	link?: Record<string, unknown>;
 	sources?: Record<string, string[]>;
+	/** Names of the objects its reference properties point at, where the module can name them. */
+	titles?: Record<string, string>;
 }
 
 export interface ResolvedObject {
@@ -102,6 +112,9 @@ export interface ResolvedObject {
 export interface SearchAnswer {
 	objects: ObjectAnswer[];
 	next_cursor?: string;
+	/** How many match in the caller's scope, whatever the page, up to 1,000; total_capped says there are more. */
+	total?: number;
+	total_capped?: boolean;
 }
 
 export interface FieldError {
