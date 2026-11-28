@@ -10,6 +10,8 @@ summary: "Which modules workbench shows a person, by deployment and business rol
 
 Nov 6, 2026 · Status: steps 1 to 3 built and deployed locally, uncommitted. The rest is proposed. Decided Nov 6: a listed module that's down keeps its menu, and business roles decide who sees a role-gated module. Companion to [`design.md`](design.md) and the [module contract](../../contracts/module/README.md).
 
+Nov 28, 2026: property left the t10 workspace for a project of its own, made from t10-template, which runs Workbench beside it. It stays the worked example of a module with its own app below; nothing in Workbench names it.
+
 Property has since moved out: a module with its own web app has no folder here, and this build knows it only from its manifest. See [`proposals/business-module-apps.md`](../../proposals/business-module-apps.md). What follows is the design as written, when Property was compiled in.
 
 Nov 7: section 6 changed. A module is now added by a key in a mounted folder that the workbench rereads while running, and a module with its own app also brings its icon and who may see it in its manifest. So adding a business app needs no workbench change, setting or restart. Built on branch `feat/module-dir` and tried on a test namespace, not yet in any overlay.
