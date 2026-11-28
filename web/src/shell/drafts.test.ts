@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { OntologyClient, workbenchModules } from "../kit/ontology.ts";
-import { confirmDraft, loadDrafts, personID } from "./drafts.ts";
+import { confirmDraft, loadDrafts, personID, undoDone } from "./drafts.ts";
 
 const descriptor = (module: string) => ({ module, version: 1, object_types: {}, action_types: {}, restricted: [], interfaces: [], events: {}, tenant: { revision: 1 } });
 
 /** Recorded answers from two modules with drafts, and one that's down. */
-function modules(confirmAnswers: Record<string, unknown>[] = []) {
+function modules(confirmAnswers: Record<string, unknown>[] = [], undoAnswers: Record<string, unknown>[] = []) {
 	const calls: string[] = [];
 	const answers: Record<string, unknown> = {
 		"GET /api/modules/collab/v1/module": { id: "collab", api_version: 1, features: ["attention", "ontology"] },
@@ -16,13 +16,26 @@ function modules(confirmAnswers: Record<string, unknown>[] = []) {
 				{ id: "prp_2", action: "work_item.comment", object: "collab:work_item:wi_2", revision: 1, params: { body: "Done" }, agent: "agent-ti", created_at: "2026-11-27T08:00:00Z", expires_at: "2026-12-04T08:00:00Z" },
 			],
 		},
-		"POST /api/modules/collab/v1/objects/resolve": { objects: [{ ref: "collab:work_item:wi_1", type: "work_item", title: "Quote for Contoso", actions: [] }] },
+		"GET /api/modules/collab/v1/undo": {
+			undo: [
+				{ id: "undo_1", action: "work_item.create", object: "collab:work_item:wi_3", agent: "svc_agent-ti", created_at: "2026-11-27T07:00:00Z", expires_at: "2026-11-28T07:00:00Z" },
+				// The person made this one themselves, so it isn't what an agent did for them.
+				{ id: "undo_2", action: "work_item.create", object: "collab:work_item:wi_4", created_at: "2026-11-27T11:00:00Z", expires_at: "2026-11-28T11:00:00Z" },
+			],
+		},
+		"POST /api/modules/collab/v1/objects/resolve": {
+			objects: [
+				{ ref: "collab:work_item:wi_1", type: "work_item", title: "Quote for Contoso", actions: [] },
+				{ ref: "collab:work_item:wi_3", type: "work_item", title: "Book the venue", actions: [] },
+			],
+		},
 		"GET /api/modules/collab/v1/objects/work_item/wi_1": { ref: "collab:work_item:wi_1", type: "work_item", title: "Quote for Contoso", revision: 3, properties: {}, actions: [] },
 		"GET /api/modules/property/v1/module": { id: "property", api_version: 1, features: ["ontology"] },
 		"GET /api/modules/property/v1/ontology": descriptor("property"),
 		"GET /api/modules/property/v1/proposals": {
 			proposals: [{ id: "prp_9", action: "followup.create", params: { title: "Call back" }, agent: "agent-ti", created_at: "2026-11-27T10:00:00Z", expires_at: "2026-12-04T10:00:00Z" }],
 		},
+		"GET /api/modules/property/v1/undo": { undo: [] },
 		"GET /api/modules/knowledge/v1/module": { id: "knowledge", api_version: 1, features: [] },
 	};
 	const fetch = async (input: string, init?: RequestInit) => {
@@ -30,6 +43,11 @@ function modules(confirmAnswers: Record<string, unknown>[] = []) {
 		calls.push(init?.body ? `${key} ${init.body}` : key);
 		if (key.endsWith("/confirm")) {
 			const next = confirmAnswers.shift() ?? {};
+			const status = typeof next.status === "number" ? next.status : 200;
+			return new Response(JSON.stringify(next.body ?? { object: null }), { status });
+		}
+		if (key.startsWith("POST /api/modules/collab/v1/undo/")) {
+			const next = undoAnswers.shift() ?? {};
 			const status = typeof next.status === "number" ? next.status : 200;
 			return new Response(JSON.stringify(next.body ?? { object: null }), { status });
 		}
@@ -83,5 +101,27 @@ describe("every module's drafts in one place", () => {
 		expect(personID("auth:user:usr_bob")).toBe("usr_bob");
 		expect(personID("collab:work_item:wi_1")).toBeUndefined();
 		expect(personID(3)).toBeUndefined();
+	});
+});
+
+describe("what agents did, to undo", () => {
+	it("lists what an agent did, with its record, and leaves out what the person did themselves", async () => {
+		const { client } = modules();
+		const { done } = await loadDrafts(client);
+		expect(done.map((d) => d.undo.id)).toEqual(["undo_1"]);
+		expect(done[0]?.resolved?.title).toBe("Book the venue");
+		expect((await loadDrafts(client, "collab:work_item:wi_1")).done).toEqual([]);
+		expect((await loadDrafts(client, "collab:work_item:wi_3")).done.map((d) => d.undo.id)).toEqual(["undo_1"]);
+	});
+
+	it("undoes it, says when the module refuses, and counts one already gone as done", async () => {
+		const { client, calls } = modules([], [{}, { status: 409, body: { error: "undo_conflict", message: "" } }, { status: 409, body: { error: "undo_expired", message: "" } }, { status: 403, body: { error: "forbidden", message: "" } }]);
+		const item = (await loadDrafts(client)).done[0];
+		if (item === undefined) throw new Error("nothing done");
+		expect(await undoDone(client, item)).toEqual({ done: true });
+		expect(await undoDone(client, item)).toEqual({ done: false, conflict: true });
+		expect(await undoDone(client, item)).toEqual({ done: true });
+		await expect(undoDone(client, item)).rejects.toMatchObject({ code: "forbidden" });
+		expect(calls.filter((call) => call.startsWith("POST /api/modules/collab/v1/undo/"))[0]).toBe("POST /api/modules/collab/v1/undo/undo_1 {}");
 	});
 });

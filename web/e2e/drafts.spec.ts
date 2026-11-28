@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-// "For you to confirm": every module's drafts on Home, and a task's drafts on its page. Everything under /api is
+// "For you to confirm" and "Done for you": every module's drafts and what agents did, on Home, and those about a task
+// on its page. Everything under /api is
 // mocked, so this needs only the page: collab and another module serve the ontology, and one module is down.
 const now = Date.now();
 const iso = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
@@ -14,7 +15,15 @@ const send = {
 };
 const followup = { label: "New follow-up", label_zh: "新建跟进", permission: "x", idempotent: false, undo: false, agent: "propose", params: { title: { type: "string", name: "Title" } } };
 
-type State = { proposals: Record<string, unknown>[]; confirmed: string[]; stale: boolean; language?: "en" | "zh-Hans" };
+type State = {
+	proposals: Record<string, unknown>[];
+	confirmed: string[];
+	stale: boolean;
+	language?: "en" | "zh-Hans";
+	undos?: Record<string, unknown>[];
+	undone?: string[];
+	conflict?: boolean;
+};
 
 async function open(page: Page, path: string, state: State) {
 	// A click asks whether the sign-in still holds.
@@ -36,9 +45,23 @@ async function open(page: Page, path: string, state: State) {
 		}
 		if (pathname === "/api/preferences") return json({ language: state.language ?? "en", languages: ["en", "zh-Hans"] });
 		if (pathname === "/api/modules/collab/v1/module") return json({ id: "collab", api_version: 1, features: ["ontology"] });
-		if (pathname === "/api/modules/collab/v1/ontology") return json(descriptor("collab", { "work_item.send": send }));
+		if (pathname === "/api/modules/collab/v1/ontology") return json(descriptor("collab", { "work_item.send": send, "work_item.create": create }));
 		if (pathname === "/api/modules/collab/v1/proposals") return json({ proposals: state.proposals });
-		if (pathname === "/api/modules/collab/v1/objects/resolve") return json({ objects: [{ ref: "collab:work_item:wi_1", type: "work_item", title: "Quote for Contoso", actions: [] }] });
+		if (pathname === "/api/modules/collab/v1/undo") return json({ undo: state.undos ?? [] });
+		if (pathname === "/api/modules/collab/v1/undo/undo_1") {
+			if (state.conflict) return json({ error: "undo_conflict", message: "" }, 409);
+			state.undone?.push("undo_1");
+			state.undos = (state.undos ?? []).filter((u) => u.id !== "undo_1");
+			return json({ object: null });
+		}
+		if (pathname === "/api/modules/collab/v1/objects/resolve") {
+			return json({
+				objects: [
+					{ ref: "collab:work_item:wi_1", type: "work_item", title: "Quote for Contoso", actions: [] },
+					{ ref: "collab:work_item:wi_7", type: "work_item", title: "Book the venue", actions: [] },
+				],
+			});
+		}
 		if (pathname === "/api/modules/collab/v1/objects/work_item/wi_1") return json({ ref: "collab:work_item:wi_1", type: "work_item", title: "Quote for Contoso", revision: 4, properties: {}, actions: [] });
 		if (pathname === "/api/modules/collab/v1/proposals/prp_send/confirm") {
 			const body = request.postDataJSON() as { revision?: number };
@@ -53,6 +76,7 @@ async function open(page: Page, path: string, state: State) {
 		}
 		if (pathname === "/api/modules/property/v1/module") return json({ id: "property", api_version: 1, features: ["ontology"] });
 		if (pathname === "/api/modules/property/v1/ontology") return json(descriptor("property", { "followup.create": followup }));
+		if (pathname === "/api/modules/property/v1/undo") return json({ undo: [] });
 		if (pathname === "/api/modules/property/v1/proposals") return json({ proposals: [{ id: "prp_f", action: "followup.create", params: { title: "Call back" }, agent: "agent-ti", created_at: iso(30), expires_at: iso(-10_000) }] });
 		if (pathname.startsWith("/api/modules/facilities/")) return json({ error: "unavailable" }, 503);
 		if (pathname === "/api/modules/collab/people") return json({ people: [{ user_id: "usr_bob", display_name: "Bob Li" }] });
@@ -66,6 +90,9 @@ async function open(page: Page, path: string, state: State) {
 	});
 	await page.goto(path);
 }
+
+const madeTask = { id: "undo_1", action: "work_item.create", object: "collab:work_item:wi_7", agent: "svc_agent-ti", created_at: iso(3), expires_at: iso(-24 * 60) };
+const create = { label: "New task", label_zh: "新建任务", permission: "work:write", idempotent: true, undo: true, undo_window: 86400, agent: "undoable", params: { title: { type: "string", name: "Title" } } };
 
 const sendDraft = { id: "prp_send", action: "work_item.send", object: "collab:work_item:wi_1", revision: 2, params: { to: "auth:user:usr_bob", note: "You know Contoso" }, agent: "agent-ti", created_at: iso(5), expires_at: iso(-10_000) };
 
@@ -111,4 +138,32 @@ test("the drafts read in Chinese", async ({ page }) => {
 	const drafts = page.locator("section", { has: page.getByRole("heading", { name: "待您确认" }) });
 	await expect(drafts.getByRole("article", { name: "转交" })).toBeVisible();
 	await expect(drafts.getByText("转给")).toBeVisible();
+});
+
+test("what the assistant did shows under Done for you, and Undo takes it back", async ({ page }) => {
+	const state: State = { proposals: [], confirmed: [], stale: false, undos: [madeTask], undone: [] };
+	await open(page, "/t/ten_a/", state);
+	const done = page.locator("section", { has: page.getByRole("heading", { name: "Done for you" }) });
+	const card = done.getByRole("article", { name: "New task" });
+	await expect(card.getByRole("link", { name: "Task · Book the venue" })).toHaveAttribute("href", "/t/ten_a/tasks/wi_7");
+	await expect(card.getByText(/You can undo this until/)).toBeVisible();
+	await card.getByRole("button", { name: "Undo" }).click();
+	await expect(page.getByRole("heading", { name: "Done for you" })).toHaveCount(0);
+	expect(state.undone).toEqual(["undo_1"]);
+});
+
+test("an undo the module refuses says why, and keeps the task", async ({ page }) => {
+	const state: State = { proposals: [], confirmed: [], stale: false, undos: [madeTask], undone: [], conflict: true };
+	await open(page, "/t/ten_a/", state);
+	const card = page.getByRole("article", { name: "New task" });
+	await card.getByRole("button", { name: "Undo" }).click();
+	await expect(card.getByRole("alert")).toHaveText("This can't be undone now: someone else is on it, or something since depends on it.");
+	await expect(card.getByRole("button", { name: "Undo" })).toHaveCount(0);
+	expect(state.undone).toEqual([]);
+});
+
+test("Done for you reads in Chinese", async ({ page }) => {
+	await open(page, "/t/ten_a/", { proposals: [], confirmed: [], stale: false, undos: [madeTask], language: "zh-Hans" });
+	const done = page.locator("section", { has: page.getByRole("heading", { name: "已为您完成" }) });
+	await expect(done.getByRole("article", { name: "新建任务" }).getByRole("button", { name: "撤销" })).toBeVisible();
 });

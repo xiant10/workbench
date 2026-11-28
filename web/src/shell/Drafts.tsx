@@ -6,13 +6,14 @@ import { useI18n } from "../lib/i18n.tsx";
 import { useFeedback } from "../lib/ui.tsx";
 import { useModules } from "../modules/index.tsx";
 import { recordPage } from "../modules/useNotifications.ts";
-import { confirmDraft, type Draft, loadDrafts, personID } from "./drafts.ts";
+import { confirmDraft, type Done, type Draft, loadDrafts, personID, undoDone } from "./drafts.ts";
 import { useWorkspace } from "./workspace.ts";
 
 /**
- * "For you to confirm": what agents drafted for this person, from every module that serves the ontology, each with
- * Confirm and Dismiss. Home shows them all; a record's page shows only those about it, with `object`. It names no
- * module: a module joins by listing `ontology` in its manifest.
+ * What agents did for this person, from every module that serves the ontology: "For you to confirm", their drafts,
+ * each with Confirm and Dismiss, and "Done for you", what they did that can still be undone, each with Undo. Home
+ * shows them all; a record's page shows only those about it, with `object`. It names no module: a module joins by
+ * listing `ontology` in its manifest.
  */
 export function Drafts({ object }: { object?: string }) {
 	const { t } = useI18n();
@@ -20,20 +21,77 @@ export function Drafts({ object }: { object?: string }) {
 	const ids = useMemo(() => config.modules.filter((m) => (m.features ?? []).includes("ontology")).map((m) => m.id).sort(), [config.modules]);
 	const client = useMemo(() => new OntologyClient({ modules: workbenchModules(ids) }), [ids]);
 	const drafts = useQuery({ queryKey: ["drafts", tenant, ids.join(","), object ?? ""], queryFn: () => loadDrafts(client, object), enabled: ids.length > 0, refetchInterval: 60_000 });
-	if (ids.length === 0 || drafts.data === undefined || (drafts.data.drafts.length === 0 && drafts.data.failed.length === 0)) return null;
+	if (ids.length === 0 || drafts.data === undefined) return null;
+	const { drafts: list, done, failed } = drafts.data;
 	return (
-		<section className="always drafts">
-			<h2>{t("For you to confirm")}</h2>
-			<p className="quiet">{t("Your assistant drafted these. Nothing changes until you confirm.")}</p>
-			{drafts.data.drafts.map((draft) => (
-				<DraftCard key={`${draft.module}:${draft.proposal.id}`} client={client} draft={draft} showRecord={object === undefined} />
-			))}
-			{drafts.data.failed.length > 0 && (
-				<p className="quiet" role="status">
-					{t("Some drafts couldn't be loaded: {modules}.", { modules: drafts.data.failed.join(", ") })}
-				</p>
+		<>
+			{(list.length > 0 || failed.length > 0) && (
+				<section className="always drafts">
+					<h2>{t("For you to confirm")}</h2>
+					<p className="quiet">{t("Your assistant drafted these. Nothing changes until you confirm.")}</p>
+					{list.map((draft) => (
+						<DraftCard key={`${draft.module}:${draft.proposal.id}`} client={client} draft={draft} showRecord={object === undefined} />
+					))}
+					{failed.length > 0 && (
+						<p className="quiet" role="status">
+							{t("Some drafts couldn't be loaded: {modules}.", { modules: failed.join(", ") })}
+						</p>
+					)}
+				</section>
 			)}
-		</section>
+			{done.length > 0 && (
+				<section className="always drafts done-for-you">
+					<h2>{t("Done for you")}</h2>
+					<p className="quiet">{t("Your assistant did these for you. You can undo each one for a while.")}</p>
+					{done.map((item) => (
+						<DoneCard key={`${item.module}:${item.undo.id}`} client={client} item={item} showRecord={object === undefined} />
+					))}
+				</section>
+			)}
+		</>
+	);
+}
+
+function DoneCard({ client, item, showRecord }: { client: OntologyClient; item: Done; showRecord: boolean }) {
+	const { language, t, ago, dateTime, describe } = useI18n();
+	const { toast } = useFeedback();
+	const { path } = useWorkspace();
+	const modules = useModules();
+	const queryClient = useQueryClient();
+	const [conflict, setConflict] = useState(false);
+	const undo = useMutation({
+		mutationFn: () => undoDone(client, item),
+		onSuccess: (answer) => {
+			if (!answer.done) return setConflict(true);
+			toast(t("Undone"));
+			// An undo can change anything on screen, such as the task it removed.
+			void queryClient.invalidateQueries();
+		},
+		onError: (error) => toast(describe(error)),
+	});
+	const { undo: entry, descriptor } = item;
+	const page = entry.object ? recordPage(modules, entry.object) : undefined;
+	const label = actionLabel(descriptor, entry.action, language);
+	return (
+		<article className="card ontology-proposal" aria-label={label}>
+			<p className="ontology-type">{t("Done by your assistant {when}", { when: ago(Date.parse(entry.created_at)) })}</p>
+			<h3>{label}</h3>
+			{showRecord && entry.object && <RefChip reference={entry.object} resolved={item.resolved} descriptor={descriptor} href={page && path(page)} />}
+			{conflict ? (
+				<p className="inline-error" role="alert">
+					{t("This can't be undone now: someone else is on it, or something since depends on it.")}
+				</p>
+			) : (
+				<p className="quiet">{t("You can undo this until {time}.", { time: dateTime(entry.expires_at) })}</p>
+			)}
+			{!conflict && (
+				<div className="row-actions">
+					<button type="button" disabled={undo.isPending} onClick={() => undo.mutate()}>
+						{t("Undo")}
+					</button>
+				</div>
+			)}
+		</article>
 	);
 }
 
