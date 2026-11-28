@@ -80,6 +80,8 @@ func (s *Server) Handler() http.Handler {
 	handle("GET /api/config", s.user(s.handleConfig))
 	handle("GET /api/me", s.user(s.handleMe))
 	handle("GET /api/preferences", s.user(s.handlePreferences))
+	handle("GET /api/auto-apply", s.user(s.handleAutoApply))
+	handle("PUT /api/auto-apply", s.sameOrigin(s.user(s.handleAutoApply)))
 	handle("POST /api/voice/admission", s.sameOrigin(s.user(s.handleAdmission)))
 	agent := s.sameOrigin(s.user(func(w http.ResponseWriter, r *http.Request, id session.Identity) {
 		s.Proxy.Agent(w, r, r.PathValue("agent"), id.Access, func() bool { return s.isTenantAdmin(r, id) })
@@ -342,6 +344,32 @@ func (s *Server) isTenantAdmin(r *http.Request, id session.Identity) bool {
 // Workbench never saves them.
 func (s *Server) handlePreferences(w http.ResponseWriter, r *http.Request, id session.Identity) {
 	status, out, err := s.Auth.Call(r.Context(), http.MethodGet, "/v1/me/preferences", id.Access, nil)
+	if err != nil {
+		writeSessionError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = w.Write(out)
+}
+
+// handleAutoApply reads or replaces the modules where the person lets their
+// assistant act without asking (Settings). auth-server keeps the choice, and
+// carries it to modules as <prefix>:apply on the assistant's grant.
+func (s *Server) handleAutoApply(w http.ResponseWriter, r *http.Request, id session.Identity) {
+	var body any
+	if r.Method == http.MethodPut {
+		var req struct {
+			Modules []string `json:"modules"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&req) != nil || req.Modules == nil {
+			proxy.WriteError(w, http.StatusBadRequest, "invalid_request", "modules is required")
+			return
+		}
+		body = req
+	}
+	status, out, err := s.Auth.Call(r.Context(), r.Method, "/v1/me/auto-apply", id.Access, body)
 	if err != nil {
 		writeSessionError(w, err)
 		return

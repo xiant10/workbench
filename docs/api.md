@@ -39,6 +39,7 @@ The app's own origin, `http://127.0.0.1:8083` in Compose. Use `127.0.0.1`, not `
 | --- | --- |
 | `GET /api/config` | What to show: `agents`, `profiles`, `modules` (each manifest with `id`, `api_version`, `features`, `enabled`, and `app`, `attention` and `events` when it has them), `unavailable_modules`, `voice`, `account_url`, `console_url` for a platform admin, and `access` (`modules`, `module_admin`) when known |
 | `GET /api/me` | `user_id`, `display_name`, `active_tenant`, `tenants` and `sign_in_name` |
+| `GET`, `PUT /api/auto-apply` | `{modules}`: the modules, by action prefix, where the person lets their assistant act without asking, from and to `auth-server`'s `/v1/me/auto-apply`. `PUT` takes the whole list and needs a same-origin request. Settings shows a switch for each module whose manifest lists `auto_apply` |
 | `GET /api/preferences` | The person's `language` and `theme`, and the `languages` the deployment offers, from `auth-server`. They're chosen on the account page, so Workbench doesn't save them |
 | `POST /api/voice/admission` | Join a call: `{room, client?}`, answering `auth-server`'s room admission |
 

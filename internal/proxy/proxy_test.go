@@ -165,13 +165,13 @@ func TestManifestsSeparateOffFromDown(t *testing.T) {
 		return s
 	}
 	modules := []config.Agent{
-		{Name: "collab", URL: mustURL(t, serve("collab", `{"id":"collab","api_version":1,"enabled":true,"features":["attention"]}`, 200).URL)},
+		{Name: "collab", URL: mustURL(t, serve("collab", `{"id":"collab","api_version":1,"enabled":true,"features":["attention","auto_apply"],"action_prefix":"work"}`, 200).URL)},
 		{Name: "off", URL: mustURL(t, serve("off", `{"id":"off","api_version":1,"enabled":false}`, 200).URL)},
 		{Name: "down", URL: mustURL(t, serve("down", ``, 503).URL)},
 		{Name: "wrong", URL: mustURL(t, serve("wrong", `{"id":"other","api_version":1,"enabled":true}`, 200).URL)},
 	}
 	got, unavailable := New(nil, modules, nil).Manifests(context.Background(), "token")
-	if len(got) != 1 || got[0].ID != "collab" || got[0].APIVersion != 1 {
+	if len(got) != 1 || got[0].ID != "collab" || got[0].APIVersion != 1 || got[0].ActionPrefix != "work" {
 		t.Errorf("manifests = %+v", got)
 	}
 	if !slices.Equal(unavailable, []string{"down", "wrong"}) {

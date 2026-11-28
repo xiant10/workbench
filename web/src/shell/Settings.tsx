@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { request } from "../lib/api.ts";
 import { useI18n } from "../lib/i18n.tsx";
 import { load, save } from "../lib/storage.ts";
@@ -38,6 +38,7 @@ export function Settings() {
 				<h2>{t("Calls")}</h2>
 				<GreetingSetting />
 			</section>
+			<AutoApplySetting />
 			{modules.length > 0 && (
 				<section className="card">
 					<h2>{t("Notifications")}</h2>
@@ -74,6 +75,64 @@ export function Settings() {
 				</Setting>
 			</section>
 		</div>
+	);
+}
+
+/**
+ * Where your assistant acts without asking: one switch per module that lists auto_apply, all off until you turn one on.
+ * The auth service keeps the choice, so it reaches your assistant wherever it runs, within a minute.
+ */
+function AutoApplySetting() {
+	const { t } = useI18n();
+	const { config } = useWorkspace();
+	const modules = useModules();
+	const offered = useMemo(
+		() =>
+			config.modules
+				.filter((m) => (m.features ?? []).includes("auto_apply") && m.action_prefix)
+				.map((m) => {
+					const known = modules.find((module) => module.id === m.id);
+					return { prefix: m.action_prefix as string, name: t(known?.nav[0]?.label ?? m.id) };
+				})
+				.sort((a, b) => a.prefix.localeCompare(b.prefix)),
+		[config.modules, modules, t],
+	);
+	const [chosen, setChosen] = useState<string[]>();
+	useEffect(() => {
+		if (offered.length === 0) return;
+		request<{ modules?: string[] }>("/api/auto-apply").then(
+			(saved) => setChosen(saved.modules ?? []),
+			() => setChosen([]),
+		);
+	}, [offered.length]);
+	if (offered.length === 0) return null;
+	const toggle = (prefix: string, on: boolean) => {
+		const before = chosen ?? [];
+		const next = on ? [...new Set([...before, prefix])].sort() : before.filter((p) => p !== prefix);
+		setChosen(next);
+		void request("/api/auto-apply", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ modules: next }) }).catch(() => setChosen(before));
+	};
+	return (
+		<section className="card" data-testid="settings-auto-apply">
+			<h2>{t("Let your assistant act without asking")}</h2>
+			<p className="quiet">{t("When it's on, your assistant makes changes for you with no draft to confirm, such as sending or commenting. Only some can be undone. Everything it does is listed under Done for you.")}</p>
+			{offered.map(({ prefix, name }) => (
+				<Setting key={prefix} title={name}>
+					<label className="switch">
+						<span className="sr-only">{t("Let your assistant act without asking in {name}", { name })}</span>
+						<input
+							type="checkbox"
+							role="switch"
+							data-testid={`auto-apply-${prefix}`}
+							checked={chosen?.includes(prefix) ?? false}
+							disabled={chosen === undefined}
+							onChange={(event) => toggle(prefix, event.target.checked)}
+						/>
+						<span aria-hidden="true" />
+					</label>
+				</Setting>
+			))}
+		</section>
 	);
 }
 
