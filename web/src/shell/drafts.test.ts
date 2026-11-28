@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { OntologyClient, workbenchModules } from "../kit/ontology.ts";
-import { confirmDraft, loadDrafts, personID, undoDone } from "./drafts.ts";
+import { confirmDraft, loadDrafts, personID, undoable, undoDone } from "./drafts.ts";
 
 const descriptor = (module: string) => ({ module, version: 1, object_types: {}, action_types: {}, restricted: [], interfaces: [], events: {}, tenant: { revision: 1 } });
 
-/** Recorded answers from two modules with drafts, and one that's down. */
+/**
+ * Recorded answers from two modules with drafts, and one that's down. Collab lists auto_apply, so what agents did there
+ * comes from GET /v1/done; property doesn't, so only its undoable actions are known, from GET /v1/undo.
+ */
 function modules(confirmAnswers: Record<string, unknown>[] = [], undoAnswers: Record<string, unknown>[] = []) {
 	const calls: string[] = [];
 	const answers: Record<string, unknown> = {
-		"GET /api/modules/collab/v1/module": { id: "collab", api_version: 1, features: ["attention", "ontology"] },
+		"GET /api/modules/collab/v1/module": { id: "collab", api_version: 1, features: ["attention", "ontology", "auto_apply"] },
 		"GET /api/modules/collab/v1/ontology": descriptor("collab"),
 		"GET /api/modules/collab/v1/proposals": {
 			proposals: [
@@ -16,11 +19,11 @@ function modules(confirmAnswers: Record<string, unknown>[] = [], undoAnswers: Re
 				{ id: "prp_2", action: "work_item.comment", object: "collab:work_item:wi_2", revision: 1, params: { body: "Done" }, agent: "agent-ti", created_at: "2026-11-27T08:00:00Z", expires_at: "2026-12-04T08:00:00Z" },
 			],
 		},
-		"GET /api/modules/collab/v1/undo": {
-			undo: [
-				{ id: "undo_1", action: "work_item.create", object: "collab:work_item:wi_3", agent: "svc_agent-ti", created_at: "2026-11-27T07:00:00Z", expires_at: "2026-11-28T07:00:00Z" },
-				// The person made this one themselves, so it isn't what an agent did for them.
-				{ id: "undo_2", action: "work_item.create", object: "collab:work_item:wi_4", created_at: "2026-11-27T11:00:00Z", expires_at: "2026-11-28T11:00:00Z" },
+		"GET /api/modules/collab/v1/done": {
+			done: [
+				// Applied without asking, because the person let their assistant: it can't be undone.
+				{ id: "done_2", action: "work_item.comment", object: "collab:work_item:wi_2", agent: "svc_agent-ti", created_at: "2026-11-27T07:30:00Z" },
+				{ id: "done_1", action: "work_item.create", object: "collab:work_item:wi_3", agent: "svc_agent-ti", created_at: "2026-11-27T07:00:00Z", undo_id: "undo_1", undo_expires_at: "2099-11-28T07:00:00Z" },
 			],
 		},
 		"POST /api/modules/collab/v1/objects/resolve": {
@@ -35,7 +38,13 @@ function modules(confirmAnswers: Record<string, unknown>[] = [], undoAnswers: Re
 		"GET /api/modules/property/v1/proposals": {
 			proposals: [{ id: "prp_9", action: "followup.create", params: { title: "Call back" }, agent: "agent-ti", created_at: "2026-11-27T10:00:00Z", expires_at: "2026-12-04T10:00:00Z" }],
 		},
-		"GET /api/modules/property/v1/undo": { undo: [] },
+		"GET /api/modules/property/v1/undo": {
+			undo: [
+				{ id: "undo_9", action: "followup.create", object: "property:followup:f1", agent: "svc_agent-ti", created_at: "2026-11-27T06:00:00Z", expires_at: "2099-11-28T06:00:00Z" },
+				// The person made this one themselves, so it isn't what an agent did for them.
+				{ id: "undo_8", action: "followup.create", object: "property:followup:f2", created_at: "2026-11-27T11:00:00Z", expires_at: "2099-11-28T11:00:00Z" },
+			],
+		},
 		"GET /api/modules/knowledge/v1/module": { id: "knowledge", api_version: 1, features: [] },
 	};
 	const fetch = async (input: string, init?: RequestInit) => {
@@ -105,19 +114,35 @@ describe("every module's drafts in one place", () => {
 });
 
 describe("what agents did, to undo", () => {
-	it("lists what an agent did, with its record, and leaves out what the person did themselves", async () => {
-		const { client } = modules();
+	it("lists what an agent did, undoable or not, with its record, and leaves out what the person did themselves", async () => {
+		const { client, calls } = modules();
 		const { done } = await loadDrafts(client);
-		expect(done.map((d) => d.undo.id)).toEqual(["undo_1"]);
-		expect(done[0]?.resolved?.title).toBe("Book the venue");
+		expect(done.map((d) => d.entry.id)).toEqual(["done_2", "done_1", "undo_9"]);
+		expect(done.map((d) => undoable(d.entry))).toEqual([false, true, true]);
+		expect(done[1]?.resolved?.title).toBe("Book the venue");
+		// A module that lists only ontology is asked what can be undone; one that lists auto_apply, what was done.
+		expect(calls).toContain("GET /api/modules/collab/v1/done");
+		expect(calls).not.toContain("GET /api/modules/collab/v1/undo");
+		expect(calls).toContain("GET /api/modules/property/v1/undo");
 		expect((await loadDrafts(client, "collab:work_item:wi_1")).done).toEqual([]);
-		expect((await loadDrafts(client, "collab:work_item:wi_3")).done.map((d) => d.undo.id)).toEqual(["undo_1"]);
+		expect((await loadDrafts(client, "collab:work_item:wi_3")).done.map((d) => d.entry.undo_id)).toEqual(["undo_1"]);
+	});
+
+	it("knows when an entry can no longer be undone", () => {
+		const entry = { id: "d", action: "a", agent: "x", created_at: "2026-11-27T07:00:00Z", undo_id: "u", undo_expires_at: "2026-11-28T07:00:00Z" };
+		expect(undoable(entry, Date.parse("2026-11-28T06:00:00Z"))).toBe(true);
+		expect(undoable(entry, Date.parse("2026-11-28T08:00:00Z"))).toBe(false);
+		expect(undoable({ ...entry, undo_id: undefined })).toBe(false);
 	});
 
 	it("undoes it, says when the module refuses, and counts one already gone as done", async () => {
 		const { client, calls } = modules([], [{}, { status: 409, body: { error: "undo_conflict", message: "" } }, { status: 409, body: { error: "undo_expired", message: "" } }, { status: 403, body: { error: "forbidden", message: "" } }]);
-		const item = (await loadDrafts(client)).done[0];
+		const item = (await loadDrafts(client)).done[1];
 		if (item === undefined) throw new Error("nothing done");
+		// One that can't be undone isn't sent.
+		const applied = (await loadDrafts(client)).done[0];
+		if (applied === undefined) throw new Error("nothing applied");
+		expect(await undoDone(client, applied)).toEqual({ done: true });
 		expect(await undoDone(client, item)).toEqual({ done: true });
 		expect(await undoDone(client, item)).toEqual({ done: false, conflict: true });
 		expect(await undoDone(client, item)).toEqual({ done: true });

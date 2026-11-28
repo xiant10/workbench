@@ -14,6 +14,8 @@ export type ModuleManifest = {
 	id: string;
 	api_version: number;
 	features: string[] | null;
+	/** Names its grant actions, such as work for work:apply. */
+	action_prefix?: string;
 	/**
 	 * A module with its own web app. The shell links to it, and ships none of its screens. `icon_svg` is the menu icon,
 	 * drawn on a 24 by 24 grid and used only as a mask, so its colour follows the menu's. `access` is "member" when every

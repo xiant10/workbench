@@ -6,12 +6,12 @@ import { useI18n } from "../lib/i18n.tsx";
 import { useFeedback } from "../lib/ui.tsx";
 import { useModules } from "../modules/index.tsx";
 import { recordPage } from "../modules/useNotifications.ts";
-import { confirmDraft, type Done, type Draft, loadDrafts, personID, undoDone } from "./drafts.ts";
+import { confirmDraft, type Done, type Draft, loadDrafts, personID, undoable, undoDone } from "./drafts.ts";
 import { useWorkspace } from "./workspace.ts";
 
 /**
  * What agents did for this person, from every module that serves the ontology: "For you to confirm", their drafts,
- * each with Confirm and Dismiss, and "Done for you", what they did that can still be undone, each with Undo. Home
+ * each with Confirm and Dismiss, and "Done for you", what they did, each with Undo while it can be undone. Home
  * shows them all; a record's page shows only those about it, with `object`. It names no module: a module joins by
  * listing `ontology` in its manifest.
  */
@@ -42,9 +42,9 @@ export function Drafts({ object }: { object?: string }) {
 			{done.length > 0 && (
 				<section className="always drafts done-for-you">
 					<h2>{t("Done for you")}</h2>
-					<p className="quiet">{t("Your assistant did these for you. You can undo each one for a while.")}</p>
+					<p className="quiet">{t("Your assistant did these for you. Some can be undone for a while.")}</p>
 					{done.map((item) => (
-						<DoneCard key={`${item.module}:${item.undo.id}`} client={client} item={item} showRecord={object === undefined} />
+						<DoneCard key={`${item.module}:${item.entry.id}`} client={client} item={item} showRecord={object === undefined} />
 					))}
 				</section>
 			)}
@@ -69,7 +69,8 @@ function DoneCard({ client, item, showRecord }: { client: OntologyClient; item: 
 		},
 		onError: (error) => toast(describe(error)),
 	});
-	const { undo: entry, descriptor } = item;
+	const { entry, descriptor } = item;
+	const canUndo = undoable(entry) && !conflict;
 	const page = entry.object ? recordPage(modules, entry.object) : undefined;
 	const label = actionLabel(descriptor, entry.action, language);
 	return (
@@ -81,10 +82,12 @@ function DoneCard({ client, item, showRecord }: { client: OntologyClient; item: 
 				<p className="inline-error" role="alert">
 					{t("This can't be undone now: someone else is on it, or something since depends on it.")}
 				</p>
+			) : canUndo && entry.undo_expires_at ? (
+				<p className="quiet">{t("You can undo this until {time}.", { time: dateTime(entry.undo_expires_at) })}</p>
 			) : (
-				<p className="quiet">{t("You can undo this until {time}.", { time: dateTime(entry.expires_at) })}</p>
+				<p className="quiet">{t("This can't be undone.")}</p>
 			)}
-			{!conflict && (
+			{canUndo && (
 				<div className="row-actions">
 					<button type="button" disabled={undo.isPending} onClick={() => undo.mutate()}>
 						{t("Undo")}

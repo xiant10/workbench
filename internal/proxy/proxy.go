@@ -303,6 +303,9 @@ type Manifest struct {
 	APIVersion int      `json:"api_version"`
 	Features   []string `json:"features"`
 	Enabled    bool     `json:"enabled"`
+	// ActionPrefix names the module's grant actions, such as work for
+	// work:apply, which Settings turns on for a module that lists auto_apply.
+	ActionPrefix string `json:"action_prefix,omitempty"`
 	// A module with its own web app says where it is and what to show for it. The
 	// client reads these, and this service only passes them on.
 	App       json.RawMessage `json:"app,omitempty"`

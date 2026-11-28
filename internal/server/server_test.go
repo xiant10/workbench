@@ -241,6 +241,31 @@ func TestTenantIn(t *testing.T) {
 	}
 }
 
+func TestAutoApplyPassesThroughToTheAuthService(t *testing.T) {
+	h := newServerWithAuth(t, &fakeSessions{}, "", 200, `{"modules":["work"]}`, "")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/api/auto-apply", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"work"`) {
+		t.Errorf("read: %d %s", w.Code, w.Body)
+	}
+	save := func(origin, body string) int {
+		r := httptest.NewRequest("PUT", "/api/auto-apply", strings.NewReader(body))
+		r.Header.Set("Origin", origin)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	if code := save("http://127.0.0.1:8083", `{"modules":["work"]}`); code != 200 {
+		t.Errorf("save: %d", code)
+	}
+	if code := save("http://127.0.0.1:8083", `{}`); code != http.StatusBadRequest {
+		t.Errorf("save without modules: %d", code)
+	}
+	if code := save("https://elsewhere.example", `{"modules":["work"]}`); code == 200 {
+		t.Errorf("a cross-site save: %d", code)
+	}
+}
+
 func TestPreferencesPassThroughToTheAuthService(t *testing.T) {
 	h := newServerWithAuth(t, &fakeSessions{}, "", 200, `{"language":"zh-Hans","theme":"dark"}`, "")
 	w := httptest.NewRecorder()
