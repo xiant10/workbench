@@ -95,4 +95,11 @@ export type WorkbenchModule = {
 	search?(query: string): Promise<SearchHit[]>;
 	/** A chip in a conversation's header, when the conversation came from this module. */
 	SessionChip?: ComponentType<{ session: SessionInfo }>;
+	/** A card on Settings, for this person's own use of the module. */
+	PersonalSettings?: ComponentType;
+	/**
+	 * The page for a conversation whose replica is gone (`detached`, the workspace's `contracts/sessions/`), from a
+	 * module that keeps such conversations. The shell uses the first module that has one.
+	 */
+	DetachedSession?: ComponentType<{ agent: string; sessionId: string }>;
 };

@@ -163,6 +163,14 @@ Everything a tenant admin runs is on one page, `/t/<tenant>/admin`. The auth ser
 
 A module places its settings with `admin` in its `WorkbenchModule`: `joins` puts its cards on a built-in tab, and `label` with `icon` gives it a tab of its own. The page names no module. `ARCHITECTURE.md` explains the choice under "Administering a module".
 
+### The session archive
+
+With `sessions` in `MODULE_URLS`, the folder `web/src/modules/sessions` brings `t10-sessions`, the session archive (the workspace's `contracts/sessions/`), in through two module-neutral slots and Administration:
+
+- **A detached conversation.** Its replica was removed, so `ai-gateway-agent` lists it with `detached: true` and answers `410 session_detached` for it. The conversation page hands it to the first module with a `DetachedSession` page. That page shows its history from the archive, read only, with 继续对话 (Continue conversation). Typing a message continues it first, with `session.create` and `continuesFrom`, then sends the message in the new conversation and opens it. One already continued opens its continuation. Without the module, the page says the conversation is gone.
+- **Administration → 数据保留 (Data).** A tenant admin sets how long conversations are kept, confirming how many a shorter period deletes now. They can place and lift legal holds on a member or the whole tenant, export or delete a member's conversations, export the whole tenant's, and see each deletion pending on servers until it's done. Every change takes a reason, and the archive asks for a second factor from the last 15 minutes.
+- **Settings → 您的对话 (Your conversations).** `PersonalSettings` gives each person a download of their own conversations.
+
 ### Composer states
 
 | State | Input does | Main button |

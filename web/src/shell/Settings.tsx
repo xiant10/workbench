@@ -34,6 +34,7 @@ export function Settings() {
 					</Setting>
 				</section>
 			)}
+			{modules.map(({ id, PersonalSettings }) => PersonalSettings !== undefined && <PersonalSettings key={id} />)}
 			<section className="card">
 				<h2>{t("Calls")}</h2>
 				<GreetingSetting />

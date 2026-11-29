@@ -1,4 +1,4 @@
-import { newTurnId, rpc } from "./api.ts";
+import { ApiError, newTurnId, rpc } from "./api.ts";
 import type { Pending } from "../conversation/reducer.ts";
 
 export type SessionInfo = {
@@ -8,6 +8,8 @@ export type SessionInfo = {
 	lastActiveAt: number;
 	busy: boolean;
 	archived?: boolean;
+	/** Its replica is gone; it's read from the archive and continues in a new session (`contracts/sessions/`). */
+	detached?: boolean;
 	/** `ref` is `<module>:<type>:<id>`. `workItemId` is what older sessions hold. */
 	/** What this session's harness supports. Older harnesses don't say, and support everything. */
 	capabilities?: string[];
@@ -221,6 +223,29 @@ export async function startConversation(
 	// and acknowledges the message anyway.
 	await rpc(agent, "session.prompt", { input, requestId, turnId, wait: false, progress: true }, sessionId, turnId);
 	if (text !== undefined) firstPrompts.set(sessionId, { requestId, turnId, text, images: 0, input, state: "sending", sentAt: Date.now() });
+	return sessionId;
+}
+
+/**
+ * A new conversation that continues `from`, whose replica is gone, starting with its history from the archive, and
+ * then, if given, sends `text` there. Answers the new session, or `undefined` when one already continues it, which the
+ * archive names.
+ */
+export async function continueConversation(agent: string, from: string, title: string, text?: string): Promise<string | undefined> {
+	let sessionId: string;
+	try {
+		({ sessionId } = await rpc<{ sessionId: string }>(agent, "session.create", { continuesFrom: from, metadata: { title } }));
+	} catch (error) {
+		if (error instanceof ApiError && error.code === "session_continued") return undefined;
+		throw error;
+	}
+	if (text !== undefined && text.trim() !== "") {
+		const input: PromptInput = [{ type: "text", text }];
+		const turnId = newTurnId();
+		const requestId = crypto.randomUUID();
+		await rpc(agent, "session.prompt", { input, requestId, turnId, wait: false, progress: true }, sessionId, turnId);
+		firstPrompts.set(sessionId, { requestId, turnId, text, images: 0, input, state: "sending", sentAt: Date.now() });
+	}
 	return sessionId;
 }
 

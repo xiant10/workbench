@@ -21,7 +21,8 @@ export type AgentEvent =
 	| { type: "error"; message: string }
 	| { type: "speech" | "tools.active" };
 
-export type StreamStatus = "connecting" | "open" | "reconnecting" | "signed-out" | "gone";
+/** `detached`: the conversation's replica was removed, and the archive keeps it (the gateway's `410 session_detached`). */
+export type StreamStatus = "connecting" | "open" | "reconnecting" | "signed-out" | "gone" | "detached";
 
 export type SseFrame = { id?: string; data: string };
 
@@ -84,6 +85,10 @@ export async function openStream(
 			}
 			if (response.status === 404) {
 				onStatus("gone");
+				return;
+			}
+			if (response.status === 410) {
+				onStatus("detached");
 				return;
 			}
 			if (!response.ok || response.body === null) throw new Error(`stream answered ${response.status}`);

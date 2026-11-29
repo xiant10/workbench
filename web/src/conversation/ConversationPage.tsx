@@ -94,7 +94,11 @@ function Conversation({ sessionId }: { sessionId: string }) {
 	const resultsOpen = resultsChoice ?? (resultCount > 0 && wide);
 	const sendResult = resultAction === undefined ? {} : { resultAction: { label: resultAction.label, icon: resultAction.icon, run: setTaskText } };
 
-	if (state.status === "gone") {
+	if (state.status === "detached" || session?.detached === true) {
+		const Kept = modules.find((module) => module.DetachedSession !== undefined)?.DetachedSession;
+		if (Kept !== undefined) return <Kept agent={agent} sessionId={sessionId} />;
+	}
+	if (state.status === "gone" || state.status === "detached") {
 		return (
 			<div className="page">
 				<Empty icon={MessageSquareOff} title={t("This conversation is gone.")}>
