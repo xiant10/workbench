@@ -45,6 +45,54 @@ func (p *Proxy) RunnerMCP(w http.ResponseWriter, r *http.Request) {
 	p.forwardRunner(w, r, p.Tools.JoinPath("mcp", "collab"))
 }
 
+// sessionsRoute is one t10-sessions route, by method and path parts, where
+// "*" is one segment, a session ID.
+type sessionsRoute struct {
+	method string
+	parts  []string
+}
+
+// runnerSessions are the t10-sessions routes a runner's sessions token may
+// call, by method: shipping a session it runs, reading how far it's stored,
+// and reading which of its account's sessions were deleted. No route that
+// reads words is here.
+var runnerSessions = []sessionsRoute{
+	{http.MethodPost, []string{"sessions", "*", "records"}},
+	{http.MethodGet, []string{"sessions", "*", "position"}},
+	{http.MethodGet, []string{"runner", "deletions"}},
+}
+
+// RunnerSessions passes a runner's archive call, with its firing's sessions
+// token, to t10-sessions, the sessions module, mapping /runner/sessions/v1/x
+// to /v1/x.
+func (p *Proxy) RunnerSessions(w http.ResponseWriter, r *http.Request, path string) {
+	modules := p.moduleList()
+	i := slices.IndexFunc(modules, func(m config.Agent) bool { return m.Name == "sessions" })
+	if i < 0 {
+		WriteError(w, http.StatusNotFound, "not_found", "the session archive isn't set up here")
+		return
+	}
+	archive := modules[i].URL
+	rest, ok := strings.CutPrefix(path, "v1/")
+	parts := strings.Split(rest, "/")
+	allowed := ok && slices.ContainsFunc(runnerSessions, func(route sessionsRoute) bool {
+		if route.method != r.Method || len(route.parts) != len(parts) {
+			return false
+		}
+		for i, part := range route.parts {
+			if parts[i] == "" || parts[i] == "." || parts[i] == ".." || (part != "*" && part != parts[i]) {
+				return false
+			}
+		}
+		return true
+	})
+	if !allowed {
+		WriteError(w, http.StatusNotFound, "not_found", "no such route")
+		return
+	}
+	p.forwardRunner(w, r, archive.JoinPath(append([]string{"v1"}, parts...)...))
+}
+
 func (p *Proxy) forwardRunner(w http.ResponseWriter, r *http.Request, target *url.URL) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || strings.TrimSpace(token) == "" {

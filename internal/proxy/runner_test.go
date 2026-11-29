@@ -69,3 +69,56 @@ func TestRunnerRefusesWhatIsntARunnerCall(t *testing.T) {
 		t.Errorf("mcp with no tool gateway: %d", w.Code)
 	}
 }
+
+// A runner's archive calls reach t10-sessions with its sessions token and no
+// cookie, and only the three routes a runner needs.
+func TestRunnerSessionsPassesItsTokenThrough(t *testing.T) {
+	var got *http.Request
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	p := New(nil, []config.Agent{{Name: "sessions", URL: mustURL(t, upstream.URL)}}, nil)
+	for _, c := range []struct{ method, path, want string }{
+		{"POST", "v1/sessions/coder.runner.4f9c/records", "/v1/sessions/coder.runner.4f9c/records"},
+		{"GET", "v1/sessions/coder.runner.4f9c/position", "/v1/sessions/coder.runner.4f9c/position"},
+		{"GET", "v1/runner/deletions", "/v1/runner/deletions"},
+	} {
+		got = nil
+		r := httptest.NewRequest(c.method, "/runner/sessions/"+c.path, strings.NewReader("{}"))
+		r.Header.Set("Authorization", "Bearer sessions-token")
+		r.Header.Set("Cookie", "wb_session=secret")
+		w := httptest.NewRecorder()
+		p.RunnerSessions(w, r, c.path)
+		if w.Code != http.StatusOK || got == nil || got.URL.Path != c.want || got.Method != c.method ||
+			got.Header.Get("Authorization") != "Bearer sessions-token" || got.Header.Get("Cookie") != "" {
+			t.Errorf("%s %s: %d %v", c.method, c.path, w.Code, got)
+		}
+	}
+	for name, c := range map[string]struct{ method, path, auth string }{
+		"reading words":  {"GET", "v1/me/sessions/coder.runner.4f9c/messages", "Bearer t"},
+		"wrong method":   {"GET", "v1/sessions/coder.runner.4f9c/records", "Bearer t"},
+		"climbing out":   {"GET", "v1/sessions/../position", "Bearer t"},
+		"an admin route": {"POST", "v1/admin/deletions", "Bearer t"},
+		"no version":     {"GET", "runner/deletions", "Bearer t"},
+		"no token":       {"GET", "v1/runner/deletions", ""},
+	} {
+		got = nil
+		r := httptest.NewRequest(c.method, "/runner/sessions/"+c.path, nil)
+		if c.auth != "" {
+			r.Header.Set("Authorization", c.auth)
+		}
+		w := httptest.NewRecorder()
+		p.RunnerSessions(w, r, c.path)
+		if got != nil || (w.Code != http.StatusNotFound && w.Code != http.StatusUnauthorized) {
+			t.Errorf("%s: %d, reached %v", name, w.Code, got)
+		}
+	}
+	off := New(nil, nil, nil)
+	w := httptest.NewRecorder()
+	off.RunnerSessions(w, httptest.NewRequest("GET", "/runner/sessions/v1/runner/deletions", nil), "v1/runner/deletions")
+	if w.Code != http.StatusNotFound {
+		t.Errorf("with no archive: %d", w.Code)
+	}
+}

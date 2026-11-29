@@ -110,6 +110,9 @@ func (s *Server) Handler() http.Handler {
 		s.Proxy.Runner(w, r, r.PathValue("path"))
 	}))
 	handle("/runner/mcp", http.HandlerFunc(s.Proxy.RunnerMCP))
+	handle("/runner/sessions/{path...}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.Proxy.RunnerSessions(w, r, r.PathValue("path"))
+	}))
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		proxy.WriteError(w, http.StatusNotFound, "not_found", "no such route")
