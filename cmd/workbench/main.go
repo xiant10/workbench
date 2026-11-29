@@ -89,6 +89,11 @@ func run() error {
 			return err
 		}
 	}
+	if cfg.SessionsURL != "" {
+		if upstream.Sessions, err = url.Parse(cfg.SessionsURL); err != nil {
+			return err
+		}
+	}
 	if cfg.ModulesDir != "" {
 		go watchModules(ctx, cfg, upstream)
 	}

@@ -43,6 +43,8 @@ export type IntakeAutomation = {
 	runs_per_day: number;
 	/** external: a runner outside t10 leases its firings with a runner key. */
 	target?: "new_session" | "session_per_ref" | "external";
+	/** An external teammate's "Keep conversations in t10": its runner archives the sessions it runs. */
+	archive?: boolean;
 };
 
 /** An external teammate's runner key, as an admin sees it: never its secret. */
@@ -159,7 +161,14 @@ const automations = "/api/modules/automations/admin/automations";
 export const listIntakeAutomations = (account: string) =>
 	request<{ automations: IntakeAutomation[] }>(`${automations}?principal=${encodeURIComponent(account)}`).then((body) => body.automations);
 export const getIntakeAutomation = (id: string) =>
-	request<{ automation: IntakeAutomation; firings: Firing[]; runner_key?: RunnerKey | null; runners?: ConnectedRunner[] }>(`${automations}/${encodeURIComponent(id)}`);
+	request<{
+		automation: IntakeAutomation;
+		firings: Firing[];
+		runner_key?: RunnerKey | null;
+		runners?: ConnectedRunner[];
+		/** Whether a session archive runs here, so archive can be turned on. */
+		archive_available?: boolean;
+	}>(`${automations}/${encodeURIComponent(id)}`);
 /** How many runners are connected now, by teammate account, for the tenant's external teammates. */
 export const connectedRunners = () =>
 	request<{ automations: IntakeAutomation[]; runners?: Record<string, number> }>(automations).then((body) => {
@@ -170,7 +179,7 @@ export const connectedRunners = () =>
 /** Makes the runner key, revoking the last one. The key comes back this once. */
 export const newRunnerKey = (id: string) => postJSON<{ key: string; runner_key: RunnerKey }>(`${automations}/${encodeURIComponent(id)}/runner-key`, {});
 export const revokeRunnerKey = (id: string) => request<unknown>(`${automations}/${encodeURIComponent(id)}/runner-key`, { method: "DELETE" });
-export const updateIntakeAutomation = (id: string, change: { state?: "active" | "paused"; notify_user?: string }) =>
+export const updateIntakeAutomation = (id: string, change: { state?: "active" | "paused"; notify_user?: string; archive?: boolean }) =>
 	request<IntakeAutomation>(`${automations}/${encodeURIComponent(id)}`, json("PATCH", change));
 export const deleteIntakeAutomation = (id: string) => request<unknown>(`${automations}/${encodeURIComponent(id)}`, { method: "DELETE" });
 

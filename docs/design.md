@@ -425,7 +425,7 @@ web/src/modules/agents/  a tenant's agent settings, from t10-agent-control
 | `GET /api/agents/{agent}/voice` | Relays a voice message's WebSocket to `ai-gateway-agent`'s `/agent/voice`, adding the bearer token |
 | `POST /api/voice/admission` | Calls room admission and returns only the room fields |
 | `/api/modules/{id}/*` | Passes through to the business module named in `MODULE_URLS`, mapping to its `/v1/*` routes; a path that already starts with `v1/`, as the web kit's ontology client writes them, maps to the same route |
-| `POST /runner/v1/*`, `/runner/mcp` | External agent teammates' runners, with no session: to `t10-automations`' `/v1/runner/*` and the tool gateway's `/mcp/collab` (`TOOLS_URL`), with their runner key or token passed through |
+| `POST /runner/v1/*`, `/runner/mcp`, `/runner/sessions/v1/*` | External agent teammates' runners, with no session: to `t10-automations`' `/v1/runner/*`, the tool gateway's `/mcp/collab` (`TOOLS_URL`), and three of `t10-sessions`' routes (`SESSIONS_URL`) for a teammate that keeps its conversations in t10, with their runner key or token passed through |
 | `/api/org/{tenant}`, `/api/org/{tenant}/*` | Passes through to the auth service's `/v1/tenants/{tenant}/*`, for Administration. Only `members`, `invitations`, `units`, `grants`, `audit`, `roles` and `permission-catalog` |
 | `GET /api/config` | Agents, modules, voice, and the account address. `console_url` too, for a platform admin |
 

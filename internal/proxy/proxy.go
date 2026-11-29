@@ -55,9 +55,12 @@ type Proxy struct {
 	auth    *url.URL
 	// Tools is the tool gateway, which external teammates' runners reach
 	// through Runner. Nil turns that off.
-	Tools  *url.URL
-	rp     *httputil.ReverseProxy
-	client *http.Client
+	Tools *url.URL
+	// Sessions is t10-sessions, where external teammates' runners archive the
+	// sessions they run, with their firing's sessions token. Nil turns it off.
+	Sessions *url.URL
+	rp       *httputil.ReverseProxy
+	client   *http.Client
 }
 
 // New builds a Proxy for these agents and business modules, and the auth

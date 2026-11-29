@@ -32,6 +32,7 @@ import {
 	revokeRunnerKey,
 	setTeammatePaused,
 	type Teammate,
+	updateIntakeAutomation,
 } from "./teammates.ts";
 
 const MAX_TEXT = 32 * 1024;
@@ -450,6 +451,16 @@ function RunnerCard({ automation }: { automation: string }) {
 			refresh();
 		},
 	});
+	const archive = useMutation({
+		mutationFn: (on: boolean) => updateIntakeAutomation(automation, { archive: on }),
+		// The answer is the automation as saved, so the switch shows it at once.
+		onSuccess: (saved) => {
+			client.setQueryData(["teammate-firings", automation], (old: Awaited<ReturnType<typeof getIntakeAutomation>> | undefined) =>
+				old === undefined ? old : { ...old, automation: saved },
+			);
+			refresh();
+		},
+	});
 	const revoke = useMutation({
 		mutationFn: () => revokeRunnerKey(automation),
 		onSuccess: () => {
@@ -543,6 +554,25 @@ function RunnerCard({ automation }: { automation: string }) {
 					</button>
 				)}
 			</div>
+			{view.data?.archive_available === true && (
+				<Setting title={t("Keep conversations in t10")}>
+					<label className="row" data-testid="runner-archive">
+						<input
+							type="checkbox"
+							role="switch"
+							checked={archive.isPending ? archive.variables : view.data.automation.archive === true}
+							disabled={archive.isPending}
+							onChange={(event) => archive.mutate(event.target.checked)}
+						/>
+						<span className="quiet">
+							{t(
+								"The runner sends what was said to t10's session archive: the task, the agent's answers and the names of the tools it used. Never tool results, command output or its thinking. Admins can export and delete them like any conversation. A deleted conversation is removed from the runner's machine when it next works, within 30 days.",
+							)}
+						</span>
+					</label>
+					{archive.isError && <p className="error">{t("The setting couldn't be saved. Try again.")}</p>}
+				</Setting>
+			)}
 			<p className="quiet">{t("Start a runner with:")}</p>
 			<pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{command}</pre>
 			<div className="row-actions">

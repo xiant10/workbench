@@ -1490,6 +1490,10 @@ export const ZH: Record<string, string> = {
 	"Tasks waiting for a runner: {count}": "等待运行器的任务：{count}",
 	"No runner": "无运行器",
 	"Runner connected": "运行器已连接",
+	"Keep conversations in t10": "在 t10 中保留对话",
+	"The runner sends what was said to t10's session archive: the task, the agent's answers and the names of the tools it used. Never tool results, command output or its thinking. Admins can export and delete them like any conversation. A deleted conversation is removed from the runner's machine when it next works, within 30 days.":
+		"运行器会把对话内容发送到 t10 的会话存档：任务、智能体的回答以及它用过的工具名称。不会发送工具结果、命令输出或它的思考过程。管理员可以像其他对话一样导出和删除这些对话。已删除的对话会在运行器下次工作时（30 天内）从其机器上移除。",
+	"The setting couldn't be saved. Try again.": "设置未能保存，请重试。",
 	"{count} runners connected": "已连接 {count} 个运行器",
 	"A runner": "一个运行器",
 	"an older version": "旧版本",
