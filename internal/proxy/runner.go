@@ -63,12 +63,16 @@ var runnerSessions = []sessionsRoute{
 }
 
 // RunnerSessions passes a runner's archive call, with its firing's sessions
-// token, to t10-sessions, mapping /runner/sessions/v1/x to /v1/x.
+// token, to t10-sessions, the sessions module, mapping /runner/sessions/v1/x
+// to /v1/x.
 func (p *Proxy) RunnerSessions(w http.ResponseWriter, r *http.Request, path string) {
-	if p.Sessions == nil {
+	modules := p.moduleList()
+	i := slices.IndexFunc(modules, func(m config.Agent) bool { return m.Name == "sessions" })
+	if i < 0 {
 		WriteError(w, http.StatusNotFound, "not_found", "the session archive isn't set up here")
 		return
 	}
+	archive := modules[i].URL
 	rest, ok := strings.CutPrefix(path, "v1/")
 	parts := strings.Split(rest, "/")
 	allowed := ok && slices.ContainsFunc(runnerSessions, func(route sessionsRoute) bool {
@@ -86,7 +90,7 @@ func (p *Proxy) RunnerSessions(w http.ResponseWriter, r *http.Request, path stri
 		WriteError(w, http.StatusNotFound, "not_found", "no such route")
 		return
 	}
-	p.forwardRunner(w, r, p.Sessions.JoinPath(append([]string{"v1"}, parts...)...))
+	p.forwardRunner(w, r, archive.JoinPath(append([]string{"v1"}, parts...)...))
 }
 
 func (p *Proxy) forwardRunner(w http.ResponseWriter, r *http.Request, target *url.URL) {

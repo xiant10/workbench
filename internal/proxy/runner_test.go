@@ -79,8 +79,7 @@ func TestRunnerSessionsPassesItsTokenThrough(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer upstream.Close()
-	p := New(nil, nil, nil)
-	p.Sessions = mustURL(t, upstream.URL)
+	p := New(nil, []config.Agent{{Name: "sessions", URL: mustURL(t, upstream.URL)}}, nil)
 	for _, c := range []struct{ method, path, want string }{
 		{"POST", "v1/sessions/coder.runner.4f9c/records", "/v1/sessions/coder.runner.4f9c/records"},
 		{"GET", "v1/sessions/coder.runner.4f9c/position", "/v1/sessions/coder.runner.4f9c/position"},
