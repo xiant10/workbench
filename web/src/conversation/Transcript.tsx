@@ -617,7 +617,7 @@ function LineView({
 	}
 }
 
-export function Transcript({ sessionId = "", state, agentName = "Assistant", details, onOpenOutput, onOpenWorkflow, resultAction, onRegenerate, onRetry, onDiscard, onLoadEarlier, spoken = "", interim = "" }: Props) {
+export function Transcript({ sessionId = "", state, agentName = "Pi Assistant", details, onOpenOutput, onOpenWorkflow, resultAction, onRegenerate, onRetry, onDiscard, onLoadEarlier, spoken = "", interim = "" }: Props) {
 	const { t, language } = useI18n();
 	const { isAdmin } = useWorkspace();
 	const scroller = useRef<HTMLDivElement>(null);
