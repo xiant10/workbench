@@ -1,0 +1,13 @@
+# Where to look when workbench misbehaves: read by the t10-ops add-on.
+workloads:
+  - name: workbench
+    summary: The web app people work in; its backend holds their session and calls agents and modules for them.
+    optional: true
+    port: 18060
+    listen: WORKBENCH_LISTEN_ADDR
+    health: {live: /healthz, ready: /readyz}
+    logs: {format: text, ids: [request_id, trace_id]}
+    depends_on: [auth-server, postgres]
+    profiles: [light, standard, full]
+    settings: [DATABASE_URL, AUTH_PUBLIC_URL, AUTH_URL, AUTH_CLIENT_SECRET, WORKBENCH_PUBLIC_URL, AGENT_URLS, MODULE_URLS, LIVEKIT_URL]
+    playbooks: [sign-in-failed]
