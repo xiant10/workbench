@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { KeyRound, Plug, ShieldCheck, UsersRound, Wand2 } from "lucide-react";
+import { KeyRound, Plug, ShieldCheck, Wand2 } from "lucide-react";
 import { ConnectorPage } from "../../connectors/ConnectorPage.tsx";
 import { ConnectorsPage } from "../../connectors/ConnectorsPage.tsx";
 import { ModelKeysSettings } from "../../modelkeys/ModelKeys.tsx";
@@ -11,7 +11,6 @@ import { AgentSettings } from "./AgentSettings.tsx";
 import { ApprovalsPage } from "./ApprovalsPage.tsx";
 import { HomeRows } from "./HomeRows.tsx";
 import { TeammatePage } from "./TeammatePage.tsx";
-import { TeamsAdmin } from "./Teams.tsx";
 
 /** Which agents a tenant uses and how it customized them, its skills and connectors, and the approvals its policy asks people for, from `t10-agent-control`. */
 export const agents: WorkbenchModule = {
@@ -37,7 +36,6 @@ export const agents: WorkbenchModule = {
 	HomeRows,
 	admin: [
 		{ joins: "agents", Settings: AgentSettings },
-		{ id: "teams", label: "Work groups", icon: UsersRound, Settings: TeamsAdmin },
 		{ id: "skills", label: "Skills", icon: Wand2, Settings: AdminSkills },
 		{ id: "model-keys", label: "Model keys", icon: KeyRound, Settings: ModelKeysSettings },
 	],

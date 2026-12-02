@@ -1,12 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
 import { serve, World } from "./team-fake.ts";
 
-// New team in Administration, against team-fake.ts: what a template makes, and finishing a team that failed part way.
+// New work group from a template, on the Work groups page, against team-fake.ts: what a template makes, and finishing a team that failed part way.
 
 /** Fills the steps up to Review; the software template's roles start beside the code, on Coder. */
 async function fillSoftwareTeam(page: Page, name: string) {
-	await page.goto("/t/ten_a/admin?tab=teams");
-	await page.getByRole("button", { name: "New work group" }).click();
+	await page.goto("/t/ten_a/work-groups");
+	await page.getByRole("button", { name: "From a template" }).click();
 	const dialog = page.getByRole("dialog", { name: "New work group" });
 	await dialog.getByLabel("Work group name").fill(name);
 	await dialog.getByRole("button", { name: "Next" }).click();
@@ -59,8 +59,8 @@ test("a tenant admin makes a Software delivery work group", async ({ page }) => 
 test("a Blank work group has its people and no workflow", async ({ page }) => {
 	const w = new World();
 	await serve(page, w);
-	await page.goto("/t/ten_a/admin?tab=teams");
-	await page.getByRole("button", { name: "New work group" }).click();
+	await page.goto("/t/ten_a/work-groups");
+	await page.getByRole("button", { name: "From a template" }).click();
 	const dialog = page.getByRole("dialog", { name: "New work group" });
 	await dialog.getByRole("radio", { name: /Blank/ }).click();
 	await dialog.getByLabel("Work group name").fill("Ops");
@@ -72,13 +72,13 @@ test("a Blank work group has its people and no workflow", async ({ page }) => {
 	expect(w.teammates).toHaveLength(0);
 });
 
-test("New work group isn't offered to a member without the admin role", async ({ page }) => {
+test("From a template isn't offered to a member without the admin role", async ({ page }) => {
 	const w = new World();
 	w.role = "member";
 	await serve(page, w);
-	await page.goto("/t/ten_a/admin?tab=teams");
-	await expect(page.getByTestId("teams-admin")).toHaveCount(0);
-	await expect(page.getByRole("button", { name: "New work group" })).toHaveCount(0);
+	await page.goto("/t/ten_a/work-groups");
+	await expect(page.getByRole("heading", { name: "Work groups" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "From a template" })).toHaveCount(0);
 });
 
 test("a work group whose workflow save failed is finished from its list", async ({ page }) => {
@@ -107,8 +107,8 @@ test("a work group whose workflow save failed is finished from its list", async 
 test("a code role on an agent in t10 is warned, and a work group with no runners says its stages wait", async ({ page }) => {
 	const w = new World();
 	await serve(page, w);
-	await page.goto("/t/ten_a/admin?tab=teams");
-	await page.getByRole("button", { name: "New work group" }).click();
+	await page.goto("/t/ten_a/work-groups");
+	await page.getByRole("button", { name: "From a template" }).click();
 	const dialog = page.getByRole("dialog", { name: "New work group" });
 	await dialog.getByLabel("Work group name").fill("Payments");
 	await dialog.getByRole("button", { name: "Next" }).click();

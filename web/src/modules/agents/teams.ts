@@ -3,8 +3,8 @@ import { createWorkGroup, getWorkGroup, putWorkGroupMember, setCharter, setWorkf
 import { createTeammate, finishTeammate, getIntake, listIntakeAutomations, listTeammates, newRunnerKey, putIntake, type Teammate } from "./teammates.ts";
 
 /**
- * A team is its shared list: its members, its workflow with what each stage hands on, its charter, and the agent teammates
- * whose intake is the list. No service keeps a team record. New team makes those parts over the existing routes, with the
+ * A team is its work group: its members, its workflow with what each stage hands on, its charter, and the agent teammates
+ * whose intake is the work group. No service keeps a team record. New work group makes those parts over the existing routes, with the
  * admin's own token, in the order the workspace's add-team-handoffs design sets, each step checked first so it can run again.
  */
 
@@ -150,7 +150,7 @@ export const TEMPLATES: TeamTemplate[] = [
 	{
 		id: "blank",
 		label: { en: "Blank", zh: "空白" },
-		description: { en: "A work group with its people, and no workflow or agents yet.", zh: "只有成员的团队，暂无工作流和智能体。" },
+		description: { en: "A work group with its people, and no workflow or agents yet.", zh: "只有成员的工作小组，暂无工作流和智能体。" },
 		roles: [],
 		rounds: 3,
 		stages: [],
@@ -162,7 +162,7 @@ export const templateOf = (id: TemplateId) => TEMPLATES.find((each) => each.id =
 
 /** A role as the admin set it in the form: its teammate's name, the platform agent it's built on, and its instructions. */
 export type RolePlan = { key: RoleKey; name: string; agent: string; external: boolean; instructions: string };
-/** Everything New team makes, kept in the browser until the last step succeeds, so a failed step can be finished. */
+/** Everything New work group makes, kept in the browser until the last step succeeds, so a failed step can be finished. */
 export type TeamPlan = { ref: string; template: TemplateId; language: Language; name: string; lead: string; people: string[]; roles: RolePlan[]; list?: string };
 
 /** The stages a template's workflow saves, with each role's holder. */
@@ -192,10 +192,10 @@ function outputsOf(outputs: TemplateOutput[], language: Language): StageOutputs 
 	};
 }
 
-/** What a team still lacks: its roles' teammates on the list, its workflow, its charter. */
+/** What a team still lacks: its roles' teammates on the work group, its workflow, its charter. */
 export type Missing = { roles: RolePlan[]; workflow: boolean; charter: boolean; people: string[] };
 
-/** Compares a plan with the list as it is, as a teammate's page does with its parts: a role whose name no agent on the list has, a workflow the list hasn't, a charter it hasn't. */
+/** Compares a plan with the work group as it is, as a teammate's page does with its parts: a role whose name no agent on the work group has, a workflow the work group hasn't, a charter it hasn't. */
 export function missingParts(plan: TeamPlan, list: WorkGroup, teammates: Teammate[]): Missing {
 	const template = templateOf(plan.template);
 	const onList = new Set((list.members ?? []).map((member) => member.user_id));
@@ -234,8 +234,8 @@ function drop(tenant: string, plan: TeamPlan, store = storage()) {
 }
 
 /**
- * Makes a team, or finishes one, in the design's order: the list (its client_ref makes a retry return the same list), the
- * lead and people, each role's teammate with the list as who may send it work, the workflow, the charter. Each step makes
+ * Makes a team, or finishes one, in the design's order: the work group (its client_ref makes a retry return the same work group), the
+ * lead and people, each role's teammate with the work group as who may send it work, the workflow, the charter. Each step makes
  * only what's missing, so running it again on a complete team changes nothing. The plan stays in this browser until the
  * last step succeeds.
  */
@@ -288,7 +288,7 @@ export async function makeTeam(tenant: string, plan: TeamPlan, onStep: (step: st
 	return { list: await getWorkGroup(id), teammates: made };
 }
 
-/** A platform agent as New team offers it: only the ones that may be teammates. */
+/** A platform agent as New work group offers it: only the ones that may be teammates. */
 export type AgentChoice = { name: string; title?: string; external?: boolean };
 
 /**
