@@ -269,8 +269,7 @@ function handle(route: Route, w: World) {
 	if (path === `${c}/people`) return json({ people: w.people.map((p) => ({ ...p, org_unit_id: "" })) });
 	if (path === `${c}/units`) return json({ units: [] });
 	if (path.startsWith(`${c}/offers`)) return json({ offers: [] });
-	// Workbench uses only the new names: collab still reads the old ones until remove-list-aliases, but a call here that
-	// sends one is a rename this change missed.
+	// Collab no longer takes the old names, so a call here that sends one is a rename Workbench missed.
 	const old = /\/lists?(\/|$)|intake-lists/.test(path) || url.searchParams.has("list") || url.searchParams.get("view") === "list" ||
 		(body !== undefined && body !== null && ["list_id", "lists"].some((key) => key in body));
 	if (path.startsWith(c) && old) return error(400, "old_name");

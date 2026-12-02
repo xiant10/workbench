@@ -47,8 +47,7 @@ export const collab: WorkbenchModule = {
 		{ key: "task-admin", label: "Task admin", to: "task-admin", icon: ShieldCheck, moduleAdmin: true },
 	],
 	eventLabel,
-	// list until remove-list-aliases: refs from before the rename.
-	records: { work_item: "tasks/:id", work_group: "work-groups/:id", list: "work-groups/:id" },
+	records: { work_item: "tasks/:id", work_group: "work-groups/:id" },
 	onNotifications: (client: QueryClient) => void client.invalidateQueries({ queryKey: ["offers"] }),
 	HomeRows,
 	WaitingRows,

@@ -136,14 +136,14 @@ test("a person answers an agent's question from Home", async ({ page }) => {
 	await expect(page.getByRole("link", { name: "A question on Refund limit waits on your answer" })).toHaveCount(0);
 });
 
-test("a teammate made before questions and work groups is brought up to date", async ({ page }) => {
+test("a teammate made before questions is brought up to date", async ({ page }) => {
 	const w = new World();
 	w.people.push({ user_id: "acc_old", display_name: "Old desk", agent: true });
 	w.teammates.push({ id: "tm_old", account: "acc_old", agent: "assistant", title: "Old desk", state: "active", bundle_major: 1, created_by: "usr_a", created_at: "", updated_at: "", version: 1 });
 	w.intake.acc_old = { user_id: "acc_old", everyone: true, units: [], work_groups: [] };
 	w.automations.push({
 		id: "aut_old", name: "Old desk intake", agent: "assistant", instruction: "Read the item with work_get.", state: "active", trigger: "event",
-		event_kinds: ["work.offered", "work.assigned", "work.accepted", "work.declined", "work.commented", "list.item_added"], principal: "acc_old", runs_per_day: 24, target: "session_per_ref",
+		event_kinds: ["work.offered", "work.assigned", "work.accepted", "work.declined", "work.commented", "work_group.item_added"], principal: "acc_old", runs_per_day: 24, target: "session_per_ref",
 	});
 	await serve(page, w);
 	await page.goto("/t/ten_a/teammates/tm_old");
@@ -153,7 +153,6 @@ test("a teammate made before questions and work groups is brought up to date", a
 	await expect(mark).toHaveCount(0);
 	expect(w.automations[0]?.event_kinds).toHaveLength(8);
 	expect(w.automations[0]?.event_kinds).toContain("work_group.item_added");
-	expect(w.automations[0]?.event_kinds).not.toContain("list.item_added");
 	expect(w.automations[0]?.instruction).toContain("work_brief");
 });
 
