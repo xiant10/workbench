@@ -1,0 +1,343 @@
+import type { Language } from "../../lib/i18n.tsx";
+import { createWorkGroup, getWorkGroup, putWorkGroupMember, setCharter, setWorkflow, type StageOutputs, type WorkGroup } from "../collab/api.ts";
+import { createTeammate, finishTeammate, getIntake, listIntakeAutomations, listTeammates, newRunnerKey, putIntake, type Teammate } from "./teammates.ts";
+
+/**
+ * A team is its shared list: its members, its workflow with what each stage hands on, its charter, and the agent teammates
+ * whose intake is the list. No service keeps a team record. New team makes those parts over the existing routes, with the
+ * admin's own token, in the order the workspace's add-team-handoffs design sets, each step checked first so it can run again.
+ */
+
+type Text = Record<Language, string>;
+
+export type RoleKey = "builder" | "reviewer" | "tester";
+/** code: its instructions work in the team's repository, so its agent has to run beside the code, with a runner. */
+export type TemplateRole = { key: RoleKey; name: Text; instructions: Text; code: boolean };
+type TemplateOutput = { key: string; type: "string" | "number" | "boolean" | "link"; title: Text; enum?: string[]; required: boolean };
+export type TemplateStage = {
+	id: string;
+	name: Text;
+	/** A role's teammate, or the team's lead. */
+	holder: RoleKey | "lead";
+	on_changes?: string;
+	guide: Text;
+	skip_when?: Text;
+	outputs?: TemplateOutput[];
+};
+export type TemplateId = "software" | "blank";
+export type TeamTemplate = { id: TemplateId; label: Text; description: Text; roles: TemplateRole[]; stages: TemplateStage[]; rounds: number; charter: Text };
+
+const lines = (...text: string[]) => text.join("\n");
+
+/** Role instructions say what to do, not where the item goes or what to hand on: the workflow and its stages' outputs say that. */
+const ROLES: TemplateRole[] = [
+	{
+		key: "builder",
+		code: true,
+		name: { en: "Builder", zh: "开发" },
+		instructions: {
+			en: lines(
+				"You build. Make the change the item asks for, with tests, and run them.",
+				"Open a pull request on the item's branch, and comment on the item what you changed and how you checked it.",
+				"When it comes back with changes, fix what was found on the same branch.",
+				"If the item is unclear, ask whoever can answer before you build.",
+			),
+			zh: lines(
+				"你负责开发。按任务要求完成修改，补上测试并运行。",
+				"在任务的分支上提交拉取请求，并在任务里说明改了什么、怎么验证的。",
+				"任务被退回修改时，在同一分支上修复所指出的问题。",
+				"任务不清楚时，先向能回答的人提问，再动手。",
+			),
+		},
+	},
+	{
+		key: "reviewer",
+		code: true,
+		name: { en: "Reviewer", zh: "审查" },
+		instructions: {
+			en: lines(
+				"You review. Read the pull request on the item's branch with gh pr diff and git log.",
+				"Comment on the pull request with gh pr review --comment. Don't approve or merge: people do.",
+				"Write one comment on the item with what you found.",
+			),
+			zh: lines(
+				"你负责代码审查。用 gh pr diff 和 git log 阅读任务分支上的拉取请求。",
+				"用 gh pr review --comment 在拉取请求上留言。不要批准或合并：这由人来做。",
+				"在任务里写一条评论，说明你发现的问题。",
+			),
+		},
+	},
+	{
+		key: "tester",
+		code: true,
+		name: { en: "Tester", zh: "测试" },
+		instructions: {
+			en: lines(
+				"You test. Run the full and end-to-end tests on the item's branch.",
+				"Add tests that are missing, commit them and push.",
+				"Comment on the item what you ran and what passed or failed.",
+			),
+			zh: lines("你负责测试。在任务分支上运行完整测试和端到端测试。", "补上缺少的测试，提交并推送。", "在任务里说明运行了哪些测试、哪些通过、哪些失败。"),
+		},
+	},
+];
+
+const RESULT = ["passed", "failed"];
+
+export const TEMPLATES: TeamTemplate[] = [
+	{
+		id: "software",
+		label: { en: "Software delivery", zh: "软件交付" },
+		description: {
+			en: "Build, Review, Test and Approve, with a builder, a reviewer and a tester, and the lead approving.",
+			zh: "开发、审查、测试、批准四个阶段，由开发、审查、测试三个角色完成，负责人最后批准。",
+		},
+		roles: ROLES,
+		rounds: 3,
+		stages: [
+			{
+				id: "stg_build",
+				name: { en: "Build", zh: "开发" },
+				holder: "builder",
+				guide: { en: "Make the change with tests, and open a pull request on the item's branch.", zh: "完成修改并补上测试，在任务分支上提交拉取请求。" },
+				outputs: [
+					{ key: "pull_request", type: "link", title: { en: "Pull request", zh: "拉取请求" }, required: true },
+					{ key: "tests", type: "string", title: { en: "Tests", zh: "测试" }, enum: RESULT, required: true },
+				],
+			},
+			{
+				id: "stg_review",
+				name: { en: "Review", zh: "审查" },
+				holder: "reviewer",
+				on_changes: "stg_build",
+				guide: { en: "Review the pull request. Pass with your findings, or send it back with what to fix.", zh: "审查拉取请求。通过时写明审查意见，否则退回并说明要改什么。" },
+				outputs: [{ key: "findings", type: "string", title: { en: "Findings", zh: "审查意见" }, required: true }],
+			},
+			{
+				id: "stg_test",
+				name: { en: "Test", zh: "测试" },
+				holder: "tester",
+				on_changes: "stg_build",
+				guide: { en: "Run the full and end-to-end tests on the branch.", zh: "在分支上运行完整测试和端到端测试。" },
+				skip_when: { en: "Only docs changed", zh: "只改了文档" },
+				outputs: [
+					{ key: "tests", type: "string", title: { en: "Test result", zh: "测试结果" }, enum: RESULT, required: true },
+					{ key: "summary", type: "string", title: { en: "Summary", zh: "总结" }, required: true },
+				],
+			},
+			{
+				id: "stg_approve",
+				name: { en: "Approve", zh: "批准" },
+				holder: "lead",
+				guide: { en: "Check what each stage handed on, then merge the pull request and pass.", zh: "检查各阶段的交付，合并拉取请求后通过。" },
+			},
+		],
+		charter: {
+			en: lines(
+				"Done means: the change is in a pull request on the item's branch, its tests pass, it was reviewed and tested end to end, and the lead approved and merged it.",
+				"Keep each pull request small and about one item.",
+				"Say on the item what you did and how you checked it.",
+				"When something is unclear, ask with a question rather than guess.",
+			),
+			zh: lines(
+				"完成的标准：修改在任务分支的拉取请求里，测试通过，经过审查和端到端测试，并由负责人批准合并。",
+				"每个拉取请求保持小而专注于一项任务。",
+				"在任务里说明你做了什么、怎么验证的。",
+				"有不清楚的地方，提问，不要猜。",
+			),
+		},
+	},
+	{
+		id: "blank",
+		label: { en: "Blank", zh: "空白" },
+		description: { en: "A work group with its people, and no workflow or agents yet.", zh: "只有成员的团队，暂无工作流和智能体。" },
+		roles: [],
+		rounds: 3,
+		stages: [],
+		charter: { en: "", zh: "" },
+	},
+];
+
+export const templateOf = (id: TemplateId) => TEMPLATES.find((each) => each.id === id) as TeamTemplate;
+
+/** A role as the admin set it in the form: its teammate's name, the platform agent it's built on, and its instructions. */
+export type RolePlan = { key: RoleKey; name: string; agent: string; external: boolean; instructions: string };
+/** Everything New team makes, kept in the browser until the last step succeeds, so a failed step can be finished. */
+export type TeamPlan = { ref: string; template: TemplateId; language: Language; name: string; lead: string; people: string[]; roles: RolePlan[]; list?: string };
+
+/** The stages a template's workflow saves, with each role's holder. */
+export function workflowOf(template: TeamTemplate, language: Language, holders: Record<string, string>, lead: string) {
+	return {
+		rounds: template.rounds,
+		lead,
+		auto_start: true,
+		stages: template.stages.map((stage) => ({
+			id: stage.id,
+			name: stage.name[language],
+			holders: [stage.holder === "lead" ? lead : (holders[stage.holder] ?? "")],
+			guide: stage.guide[language],
+			...(stage.on_changes === undefined ? {} : { on_changes: stage.on_changes }),
+			...(stage.skip_when === undefined ? {} : { skip_when: stage.skip_when[language] }),
+			...(stage.outputs === undefined ? {} : { outputs: outputsOf(stage.outputs, language) }),
+		})),
+	};
+}
+
+function outputsOf(outputs: TemplateOutput[], language: Language): StageOutputs {
+	return {
+		type: "object",
+		properties: Object.fromEntries(outputs.map((output) => [output.key, { type: output.type, title: output.title[language], ...(output.enum === undefined ? {} : { enum: output.enum }) }])),
+		order: outputs.map((output) => output.key),
+		required: outputs.filter((output) => output.required).map((output) => output.key),
+	};
+}
+
+/** What a team still lacks: its roles' teammates on the list, its workflow, its charter. */
+export type Missing = { roles: RolePlan[]; workflow: boolean; charter: boolean; people: string[] };
+
+/** Compares a plan with the list as it is, as a teammate's page does with its parts: a role whose name no agent on the list has, a workflow the list hasn't, a charter it hasn't. */
+export function missingParts(plan: TeamPlan, list: WorkGroup, teammates: Teammate[]): Missing {
+	const template = templateOf(plan.template);
+	const onList = new Set((list.members ?? []).map((member) => member.user_id));
+	const named = new Set(teammates.filter((one) => one.state !== "removed" && onList.has(one.account)).map((one) => one.title));
+	return {
+		roles: plan.roles.filter((role) => !named.has(role.name)),
+		workflow: template.stages.length > 0 && list.workflow === undefined,
+		charter: template.charter[plan.language] !== "" && list.charter === undefined,
+		people: [plan.lead, ...plan.people].filter((user) => !onList.has(user)),
+	};
+}
+
+export const isComplete = (missing: Missing) => missing.roles.length === 0 && !missing.workflow && !missing.charter && missing.people.length === 0;
+
+const PLANS = "wb:team-plans";
+type Store = Pick<Storage, "getItem" | "setItem">;
+const storage = (): Store | undefined => (typeof localStorage === "undefined" ? undefined : localStorage);
+
+/** The tenant's unfinished team plans, in this browser. */
+export function plans(tenant: string, store = storage()): TeamPlan[] {
+	try {
+		return (JSON.parse(store?.getItem(`${PLANS}:${tenant}`) ?? "[]") as TeamPlan[]).filter((plan) => typeof plan.ref === "string");
+	} catch {
+		return [];
+	}
+}
+
+export const planFor = (tenant: string, list: string, store = storage()) => plans(tenant, store).find((plan) => plan.list === list);
+
+function keep(tenant: string, plan: TeamPlan, store = storage()) {
+	store?.setItem(`${PLANS}:${tenant}`, JSON.stringify([...plans(tenant, store).filter((each) => each.ref !== plan.ref), plan]));
+}
+
+function drop(tenant: string, plan: TeamPlan, store = storage()) {
+	store?.setItem(`${PLANS}:${tenant}`, JSON.stringify(plans(tenant, store).filter((each) => each.ref !== plan.ref)));
+}
+
+/**
+ * Makes a team, or finishes one, in the design's order: the list (its client_ref makes a retry return the same list), the
+ * lead and people, each role's teammate with the list as who may send it work, the workflow, the charter. Each step makes
+ * only what's missing, so running it again on a complete team changes nothing. The plan stays in this browser until the
+ * last step succeeds.
+ */
+export async function makeTeam(tenant: string, plan: TeamPlan, onStep: (step: string) => void = () => {}): Promise<{ list: WorkGroup; teammates: Record<string, Teammate> }> {
+	keep(tenant, plan);
+	const template = templateOf(plan.template);
+	onStep("list");
+	if (plan.list === undefined) {
+		const made = await createWorkGroup(plan.name, plan.ref);
+		plan = { ...plan, list: made.id };
+		keep(tenant, plan);
+	}
+	const id = plan.list as string;
+	let list = await getWorkGroup(id);
+	onStep("people");
+	const roles = new Map((list.members ?? []).map((member) => [member.user_id, member.role]));
+	if (roles.get(plan.lead) !== "owner") await putWorkGroupMember(id, plan.lead, "owner");
+	for (const person of plan.people) if (!roles.has(person) && person !== plan.lead) await putWorkGroupMember(id, person, "member");
+
+	const holders: Record<string, string> = {};
+	const made: Record<string, Teammate> = {};
+	const teammates = await listTeammates();
+	for (const role of plan.roles) {
+		onStep(`role:${role.key}`);
+		const onList = new Set((list.members ?? []).map((member) => member.user_id));
+		let teammate = teammates.find((one) => one.state !== "removed" && one.title === role.name && onList.has(one.account));
+		if (teammate === undefined) {
+			teammate = await createTeammate({ tenant, agent: role.agent, title: role.name, manager: plan.lead, unit: "", instructions: role.instructions, everyone: false, external: role.external });
+			teammates.push(teammate);
+		} else {
+			await finishTeammate(teammate, { everyone: false, notify: plan.lead, external: role.external });
+		}
+		if (!onList.has(teammate.account)) await putWorkGroupMember(id, teammate.account, "member");
+		const intake = await getIntake(teammate.account);
+		if (!intake.everyone && !intake.work_groups.includes(id)) await putIntake({ ...intake, user_id: teammate.account, work_groups: [...intake.work_groups, id] });
+		holders[role.key] = teammate.account;
+		made[role.key] = teammate;
+		list = await getWorkGroup(id);
+	}
+	if (template.stages.length > 0 && list.workflow === undefined) {
+		onStep("workflow");
+		await setWorkflow(id, workflowOf(template, plan.language, holders, plan.lead));
+	}
+	const charter = template.charter[plan.language];
+	if (charter !== "" && list.charter === undefined) {
+		onStep("charter");
+		await setCharter(id, charter);
+	}
+	drop(tenant, plan);
+	return { list: await getWorkGroup(id), teammates: made };
+}
+
+/** A platform agent as New team offers it: only the ones that may be teammates. */
+export type AgentChoice = { name: string; title?: string; external?: boolean };
+
+/**
+ * The agent a role starts on: one that runs beside the code for a role whose instructions work in the repository, one
+ * that runs in t10 for any other, or the first there is.
+ */
+export function defaultAgent(choices: AgentChoice[], role: TemplateRole | undefined): string {
+	const fits = choices.find((choice) => (choice.external === true) === (role?.code === true));
+	return (fits ?? choices[0])?.name ?? "";
+}
+
+/** Whether a role's instructions need the repository but its agent runs in t10, where there's none. */
+export const needsRepository = (role: TemplateRole | undefined, agent: AgentChoice | undefined) => role?.code === true && agent !== undefined && agent.external !== true;
+
+const slug = (text: string) =>
+	text
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, "-")
+		.replace(/^-+|-+$/g, "");
+
+/** The folder a repository URL clones into by default, such as payments for git@github.com:acme/payments.git. */
+export function repoName(repository: string): string {
+	const last = repository.trim().replace(/\/+$/, "").split(/[/:]/).pop() ?? "";
+	return slug(last.replace(/\.git$/, "")) || "repo";
+}
+
+/**
+ * One script that starts a team's runners on one machine. Each teammate gets its own clone, since a runner keeps its
+ * worktrees beside its clone and two runners can't share them, and their branches meet at origin.
+ */
+export function runnerScript(origin: string, repository: string, runners: { name: string; key: string }[]): string {
+	const repo = repository.trim();
+	const base = repoName(repo);
+	const lines = [`export T10_URL=${origin}`, `REPO=${repo === "" ? "<your repository's clone URL>" : repo}`, ""];
+	for (const runner of runners) {
+		const folder = `${base}-${slug(runner.name) || "teammate"}`;
+		lines.push(`# ${runner.name}`, `[ -d ${folder} ] || git clone "$REPO" ${folder}`, `T10_RUNNER_KEY=${runner.key} t10-runner -repo ${folder} &`, "");
+	}
+	lines.push("wait");
+	return lines.join("\n");
+}
+
+/** Makes a runner key for each external teammate, revoking any it had: the keys come back this once. */
+export async function makeRunnerKeys(teammates: Teammate[]): Promise<Record<string, string>> {
+	const keys: Record<string, string> = {};
+	for (const teammate of teammates) {
+		const automation = (await listIntakeAutomations(teammate.account)).find((each) => each.target === "external");
+		if (automation === undefined) continue;
+		keys[teammate.account] = (await newRunnerKey(automation.id)).key;
+	}
+	return keys;
+}

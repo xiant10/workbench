@@ -39,14 +39,14 @@ test("an external teammate's conversations can be kept in t10", async ({ page })
 			}
 			return json({ automation: automation(), firings: [], runner_key: null, runners: [], archive_available: available });
 		}
-		if (pathname.includes("/intake")) return json({ user_id: "acc_code", everyone: false, units: ["unit_1"], lists: [] });
+		if (pathname.includes("/intake")) return json({ user_id: "acc_code", everyone: false, units: ["unit_1"], work_groups: [] });
 		if (pathname.endsWith("/members")) return json({ members: [{ user_id: "usr_a", status: "active" }] });
 		if (pathname.endsWith("/permission-catalog")) return json({ modules: [], unavailable: [] });
 		if (pathname.endsWith("/roles")) return json({ roles: [] });
 		if (pathname === "/api/modules/agents/approvals") return json({ approvals: [] });
 		if (pathname === "/api/modules/automations/automations") return json({ automations: [] });
 		if (pathname.startsWith("/api/modules/collab/offers")) return json({ offers: [] });
-		if (pathname.startsWith("/api/modules/")) return json({ items: [], people: [], units: [], lists: [] });
+		if (pathname.startsWith("/api/modules/")) return json({ items: [], people: [], units: [], work_groups: [] });
 		const rpc = route.request().headers()["agent-method"];
 		return json({ jsonrpc: "2.0", id: 1, result: rpc === "session.list" ? { sessions: [] } : rpc === "agents.list" ? { agents: [{ name: "assistant" }] } : {} });
 	});

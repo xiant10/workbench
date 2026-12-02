@@ -1,0 +1,56 @@
+import type { RecordRun } from "../automations/api.ts";
+import type { Item } from "./api.ts";
+
+/**
+ * What the agent teammate that holds a task is doing about it. An agent's turn on a task ends in a pass, a send back, a
+ * question or a send; a run that ends with none of them leaves the task with nobody working on it, and this says so, so a
+ * person can nudge it or step in. A person can also stop a run that's going (halted), which leaves the task where it was.
+ * Every state but working, queued and asking needs a person.
+ *
+ * Collab says who was woken and hasn't acted since (an item's `working`, for 15 minutes) and who asked a question; a tenant
+ * admin also reads t10-automations' runs on the task, which say a run is going, failed or was skipped, and runners and
+ * teammates, which say it can't start.
+ */
+export type AgentWork = {
+	kind: "working" | "queued" | "asking" | "paused" | "no_runner" | "failed" | "skipped" | "halted" | "stopped";
+	agent: string;
+	/** Since when, where it's known. */
+	since?: string;
+	/** Whom it asked. */
+	to?: string;
+	/** t10-automations' own words for a failed or skipped run. */
+	problem?: string;
+	/** The run that's waiting or going, which a person who sees it can stop. */
+	run?: string;
+	/** Who stopped its last run: halted. */
+	by?: string;
+};
+
+/** The states a person has to act on. */
+export const needsPerson = (work: AgentWork | undefined) => work !== undefined && !["working", "queued", "asking"].includes(work.kind);
+
+const open = (item: Item) => item.status !== "done" && item.status !== "cancelled";
+
+/** The agent teammate that holds an open task, if one does. */
+export const agentOn = (item: Item) => (open(item) ? item.owners.find((owner) => owner.startsWith("acc_")) : undefined);
+
+/** Works out an agent's state from a single read of the task and, for an admin, the runs on it. */
+export function agentWork(item: Item, runs: RecordRun[] | undefined, noRunner: Set<string>, paused: Set<string>): AgentWork | undefined {
+	const agent = agentOn(item);
+	if (agent === undefined) return undefined;
+	if (paused.has(agent)) return { kind: "paused", agent };
+	if (noRunner.has(agent)) return { kind: "no_runner", agent };
+	const latest = (runs ?? []).filter((run) => run.principal === agent).sort((a, b) => Date.parse(b.scheduled_for) - Date.parse(a.scheduled_for))[0];
+	if (latest?.state === "running") return { kind: "working", agent, since: latest.scheduled_for, run: latest.id };
+	if (latest?.state === "claimed") return { kind: "queued", agent, since: latest.scheduled_for, run: latest.id };
+	// Collab counts an agent as working for 15 minutes after it was woken; a run that ended since says it isn't.
+	const working = item.working?.find((entry) => entry.user_id === agent);
+	const endedSince = working !== undefined && latest?.finished_at != null && Date.parse(latest.finished_at) >= Date.parse(working.since);
+	if (working !== undefined && !endedSince) return { kind: "working", agent, since: working.since };
+	const asked = item.questions?.find((question) => question.asker === agent && question.state === "open");
+	if (asked !== undefined) return { kind: "asking", agent, to: asked.to, since: asked.asked_at };
+	if (latest?.state === "stopped") return { kind: "halted", agent, since: latest.finished_at ?? latest.scheduled_for, by: latest.stopped_by };
+	if (latest?.state === "failed" || latest?.state === "skipped") return { kind: latest.state, agent, since: latest.finished_at ?? latest.scheduled_for, problem: latest.problem };
+	return { kind: "stopped", agent, since: latest?.finished_at ?? item.updated_at };
+}
+

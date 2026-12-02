@@ -441,10 +441,10 @@ test.describe("M4: people's work", () => {
 
 	test("a shared list item can be claimed", async ({ page }) => {
 		await signIn(page, "sample-member");
-		await page.goto("/t/ten_sample-acme/lists");
+		await page.goto("/t/ten_sample-acme/work-groups");
 		const name = `Team list ${Date.now()}`;
-		await page.getByLabel("New list").fill(name);
-		await page.getByLabel("New list").press("Enter");
+		await page.getByLabel("New work group").fill(name);
+		await page.getByLabel("New work group").press("Enter");
 		// A new list opens, ready for work.
 		await expect(page.getByRole("heading", { name })).toBeVisible();
 		await page.getByLabel("Add a task").fill("Unowned job");
@@ -462,11 +462,11 @@ test.describe("M4: people's work", () => {
 
 	test("open list work shows up for grabs, and a finished task can be undone", async ({ page }) => {
 		await signIn(page, "sample-member");
-		await page.goto("/t/ten_sample-acme/lists");
+		await page.goto("/t/ten_sample-acme/work-groups");
 		const name = `Grabs ${Date.now()}`;
 		const job = `Water the plants ${Date.now()}`;
-		await page.getByLabel("New list").fill(name);
-		await page.getByLabel("New list").press("Enter");
+		await page.getByLabel("New work group").fill(name);
+		await page.getByLabel("New work group").press("Enter");
 		await expect(page.getByRole("heading", { name })).toBeVisible();
 		await page.getByLabel("Add a task").fill(job);
 		await page.getByLabel("Add a task").press("Enter");
@@ -489,10 +489,11 @@ test.describe("M4: people's work", () => {
 
 	test("a list owner shares the list, and a member can leave it", async ({ browser }) => {
 		const owner = await signedIn(browser, "sample-acme-admin");
-		await owner.goto("/t/ten_sample-acme/lists");
+		await owner.goto("/t/ten_sample-acme/work-groups");
 		const name = `Leavers ${Date.now()}`;
-		await owner.getByLabel("New list").fill(name);
-		await owner.getByLabel("New list").press("Enter");
+		await owner.getByLabel("New work group").fill(name);
+		await owner.getByLabel("New work group").press("Enter");
+		await owner.getByRole("tab", { name: /People/ }).click();
 		await owner.getByLabel("Add member").fill("sample-member");
 		await owner.getByRole("button", { name: /^sample-member/ }).click();
 		await expect(owner.getByLabel("Role of sample-member")).toHaveValue("member");
@@ -500,10 +501,11 @@ test.describe("M4: people's work", () => {
 		const member = await signedIn(browser, "sample-member");
 		await member.goto(owner.url().replace(/^https?:\/\/[^/]+/, ""));
 		await expect(member.getByRole("heading", { name })).toBeVisible();
-		await expect(member.getByRole("button", { name: "List settings" })).toHaveCount(0);
-		await member.getByRole("button", { name: "Leave list" }).click();
+		await expect(member.getByRole("button", { name: "Work group settings" })).toHaveCount(0);
+		await member.getByRole("tab", { name: /People/ }).click();
+		await member.getByRole("button", { name: "Leave work group" }).click();
 		await member.getByRole("dialog").getByRole("button", { name: "Leave" }).click();
-		await expect(member).toHaveURL(/\/lists$/);
+		await expect(member).toHaveURL(/\/work-groups$/);
 		await expect(member.getByRole("link", { name })).toHaveCount(0);
 	});
 
@@ -516,7 +518,7 @@ test.describe("M4: people's work", () => {
 
 test.describe("Chinese", () => {
 	/** Fails on a label that skipped translation. Names, titles and the tool's own words are data, and don't match. */
-	const ENGLISH = /\b(Home|Tasks|Search|Settings|Send|Add|Save|Delete|Shared lists|Needs you|Comments|History|Status|Priority|Owned|Theme|Language|Today|Results)\b/;
+	const ENGLISH = /\b(Home|Tasks|Search|Settings|Send|Add|Save|Delete|Teams|Needs you|Comments|History|Status|Priority|Owned|Theme|Language|Today|Results)\b/;
 
 	async function inChinese(page: Page): Promise<void> {
 		await signIn(page, "sample-member");

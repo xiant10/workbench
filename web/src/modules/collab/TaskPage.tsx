@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, CircleAlert, Eye, FileQuestion, Hand, Send, Sparkles, Trash2, X } from "lucide-react";
+import { ChevronLeft, CircleAlert, CircleOff, Eye, FileQuestion, Hand, Send, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { load, save as saveLocal } from "../../lib/storage.ts";
@@ -9,7 +9,7 @@ import { useI18n } from "../../lib/i18n.tsx";
 import { LoadMore, usePaged } from "../../lib/paged.tsx";
 import { Avatar, Dialog, Empty, Skeleton, useFeedback } from "../../lib/ui.tsx";
 import { useRefreshSessions, useWorkspace } from "../../shell/workspace.ts";
-import { addCollaborator, addComment, type Can, claimItem, deleteItem, dueDay, getItem, getList, type Item, commentsPage, eventsPage, listsPage, removeCollaborator, setItemList, updateItem, workItemPrompt, workItemRef } from "./api.ts";
+import { addCollaborator, addComment, type Can, claimItem, deleteItem, dueDay, getItem, getWorkGroup, type Item, commentsPage, eventsPage, workGroupsPage, removeCollaborator, setItemWorkGroup, updateItem, workItemPrompt, workItemRef } from "./api.ts";
 import { AgentRuns } from "./AgentRuns.tsx";
 import { CommentBox } from "./CommentBox.tsx";
 import { eventLabel, eventKey } from "./events.ts";
@@ -18,7 +18,9 @@ import { SendDialog } from "./SendDialog.tsx";
 import { TaskLinks } from "./TaskLinks.tsx";
 import { Drafts } from "../../shell/Drafts.tsx";
 import { TaskStatus } from "./TaskStatus.tsx";
+import { StageChip } from "./team.tsx";
 import { usePeople } from "./usePeople.ts";
+import { HandoffResult, TaskQuestions, useHandoffs } from "./Questions.tsx";
 import { TaskWorkflow } from "./Workflow.tsx";
 import { stateLabel, TypedFields, TypedMoves, TypedState, useItemType } from "./TypedItem.tsx";
 
@@ -120,9 +122,10 @@ function TaskEditor({ item }: { item: Item }) {
 	const stateful = item.state !== undefined && item.state !== "";
 	// Only its participants read it, so it never goes on a list or takes collaborators.
 	const participants = item.visibility === "participants";
-	const list = useQuery({ queryKey: ["list", item.list_id], queryFn: () => getList(item.list_id as string), enabled: item.list_id !== undefined && item.list_id !== "", retry: false, staleTime: 60_000 });
+	const list = useQuery({ queryKey: ["work-group", item.work_group_id], queryFn: () => getWorkGroup(item.work_group_id as string), enabled: item.work_group_id !== undefined && item.work_group_id !== "", retry: false, staleTime: 60_000 });
 	const comments = usePaged(["comments", item.id], (cursor) => commentsPage(item.id, cursor), { refetchInterval: POLL_MS });
 	const events = usePaged(["events", item.id], (cursor) => eventsPage(item.id, cursor), { refetchInterval: POLL_MS });
+	const handoffs = useHandoffs(item);
 	const mine = changes(draftOf(base), draft);
 	const dirty = Object.keys(mine).length > 0;
 	useEffect(() => {
@@ -181,7 +184,7 @@ function TaskEditor({ item }: { item: Item }) {
 		onSuccess: () => {
 			void client.invalidateQueries({ queryKey: ["items"] });
 			toast(t("Task deleted"));
-			navigate(path(list.data === undefined ? "tasks" : `lists/${list.data.id}`));
+			navigate(path(list.data === undefined ? "tasks" : `work-groups/${list.data.id}`));
 		},
 		onError: (error) => toast(describe(error)),
 	});
@@ -204,6 +207,11 @@ function TaskEditor({ item }: { item: Item }) {
 	});
 	const set = <K extends Editable>(field: K, value: Draft[K]) => setDraft({ ...draft, [field]: value });
 
+	// On a workflow stage, the stage is where the task stands: it's done when its last stage passes, and only cancelling is by hand.
+	const onStage = item.workflow?.stage !== undefined && item.workflow.stage !== null && !stateful && item.status !== "done" && item.status !== "cancelled";
+	const askCancel = async () => {
+		if (await confirm({ title: t("Cancel this task?"), body: t("It leaves the workflow, and nobody is asked to work on it. Its owner can reopen it."), action: t("Cancel task") })) save.mutate({ values: { status: "cancelled" } });
+	};
 	const askDelete = async () => {
 		if (await confirm({ title: t("Delete this task?"), body: t("Everyone on it loses access. This can't be undone."), action: t("Delete"), danger: true })) remove.mutate();
 	};
@@ -212,7 +220,7 @@ function TaskEditor({ item }: { item: Item }) {
 		<div className="page wide">
 			<header className="task-bar">
 				{/* A list item goes back to its list, if this person is on it. */}
-				<Link className="crumb" to={path(list.data === undefined ? "tasks" : `lists/${list.data.id}`)}>
+				<Link className="crumb" to={path(list.data === undefined ? "tasks" : `work-groups/${list.data.id}`)}>
 					<ChevronLeft size={16} aria-hidden="true" />
 					{list.data === undefined ? t("Tasks") : list.data.name}
 				</Link>
@@ -282,6 +290,7 @@ function TaskEditor({ item }: { item: Item }) {
 			<TaskStatus item={item} onReply={() => commentBox.current?.focus()} />
 			<Drafts object={`collab:work_item:${item.id}`} />
 			<TaskWorkflow item={item} />
+			<TaskQuestions item={item} />
 			<div className="task-layout">
 				<div className="task-main">
 					<textarea ref={titleBox} rows={1} className="title-input" value={draft.title} maxLength={300} aria-label={t("Title")} readOnly={!canEdit || save.isPending} onChange={(event) => set("title", event.target.value)} />
@@ -310,19 +319,32 @@ function TaskEditor({ item }: { item: Item }) {
 
 					<details className="history-box">
 						<summary>{t("History")}</summary>
-						<ul className="history quiet">
+						<ol className="history timeline">
 							{events.data?.map((event) => (
-								<li key={event.id}>
-									{dateTime(event.at)} · {name(event.actor_user_id)}
-									{/* An agent account's ID starts with acc_, as auth-server issues them. */}
-									{event.actor_user_id.startsWith("acc_") && <span className="pill">{t("Agent")}</span>} · {t(eventLabel(eventKey(event)))}
-									{event.kind === "workflow.moved" && stageMove(event.detail, item)}
-									{event.kind === "item.state_changed" && ` · ${stateLabel(type, String(event.detail.from_state ?? ""))} → ${stateLabel(type, String(event.detail.to_state ?? ""))}`}
-									{handedTo(event, name, t)}
-									{event.kind === "item.state_changed" && <MoveResult detail={event.detail} />}
+								<li key={event.id} className={`timeline-entry${event.kind === "workflow.moved" ? ` move ${String(event.detail.result ?? "")}` : ""}`}>
+									<span className="timeline-dot" aria-hidden="true">
+										<Avatar name={name(event.actor_user_id)} size={22} />
+									</span>
+									<div className="timeline-body">
+										<div className="timeline-line">
+											<strong>{name(event.actor_user_id)}</strong>
+											{/* An agent account's ID starts with acc_, as auth-server issues them. */}
+											{event.actor_user_id.startsWith("acc_") && <span className="pill">{t("Agent")}</span>} <span>{t(eventLabel(eventKey(event)))}</span>
+											<span className="timeline-what">
+												{event.kind === "workflow.moved" && stageMove(event.detail, item)}
+												{event.kind === "item.state_changed" && ` · ${stateLabel(type, String(event.detail.from_state ?? ""))} → ${stateLabel(type, String(event.detail.to_state ?? ""))}`}
+												{handedTo(event, name, t)}
+											</span>
+											<time className="timeline-when" dateTime={event.at}>
+												{dateTime(event.at)}
+											</time>
+										</div>
+										{event.kind === "item.state_changed" && <MoveResult detail={event.detail} />}
+										{event.kind === "workflow.moved" && <HandoffResult handoff={handoffs.get(String(event.detail.handoff_id ?? ""))} item={item} />}
+									</div>
 								</li>
 							))}
-						</ul>
+						</ol>
 						<LoadMore list={events} label="Show more history" />
 					</details>
 				</div>
@@ -331,7 +353,14 @@ function TaskEditor({ item }: { item: Item }) {
 					{typed && <TypedState item={item} type={type} />}
 					<TypedMoves item={item} type={type} />
 					<div className="fields">
-						{!stateful && <label>
+						{onStage && (
+							<div className="stage-field">
+								<span>{t("Stage")}</span>
+								<StageChip item={item} />
+								<span className="quiet">{t("It moves on when its holder passes it. Passing the last stage marks it done.")}</span>
+							</div>
+						)}
+						{!stateful && !onStage && <label>
 							{t("Status")}
 							{/* Only an owner or the creator cancels, or reopens what they cancelled. */}
 							<select value={draft.status} disabled={!canEdit || save.isPending || (base.status === "cancelled" && !can.cancel)} onChange={(event) => set("status", event.target.value as Item["status"])}>
@@ -366,7 +395,7 @@ function TaskEditor({ item }: { item: Item }) {
 					{!participants && <TaskListPicker item={item} isOwner={isOwner} current={list.data?.name} />}
 					<div className="side-group">
 						<h2>{t("Owners")}</h2>
-						{item.owners.length === 0 && <p className="quiet">{t(item.list_id ? "Open for anyone on this list" : "Unowned")}</p>}
+						{item.owners.length === 0 && <p className="quiet">{t(item.work_group_id ? "Open for anyone on this work group" : "Unowned")}</p>}
 						{can.claim && (
 							<button type="button" className="primary wide" disabled={claim.isPending} onClick={() => claim.mutate()}>
 								<Hand size={14} aria-hidden="true" />
@@ -401,12 +430,18 @@ function TaskEditor({ item }: { item: Item }) {
 					</div>
 					<TaskLinks item={item} canEdit={can.edit} />
 					<AgentRuns item={item.id} />
-					{(can.send || can.delete) && (
+					{(can.send || can.delete || (onStage && can.cancel)) && (
 						<div className="side-actions">
 							{can.send && (
 								<button type="button" className="ghost wide" onClick={() => setHanding(true)}>
 									<Send size={14} aria-hidden="true" />
 									{t("Hand over")}
+								</button>
+							)}
+							{onStage && can.cancel && (
+								<button type="button" className="ghost wide" disabled={save.isPending} onClick={() => void askCancel()}>
+									<CircleOff size={14} aria-hidden="true" />
+									{t("Cancel task")}
 								</button>
 							)}
 							{can.delete && (
@@ -473,7 +508,10 @@ function stageMove(detail: Record<string, unknown>, item: Item): string {
 	const stages = item.workflow?.workflow.stages ?? [];
 	const named = (id: unknown) => stages.find((stage) => stage.id === id)?.name;
 	const from = named(detail.from_stage), to = named(detail.to_stage);
-	return from === undefined && to === undefined ? "" : ` · ${from ?? "…"} → ${to ?? "…"}`;
+	if (from === undefined && to === undefined) return "";
+	// A start has no stage before it: name only where it went.
+	if (from === undefined) return ` · ${to}`;
+	return ` · ${from} → ${to ?? "…"}`;
 }
 
 /**
@@ -498,9 +536,9 @@ function TaskListPicker({ item, isOwner, current }: { item: Item; isOwner: boole
 	const client = useQueryClient();
 	const closed = item.status === "done" || item.status === "cancelled";
 	const editable = isOwner && !closed;
-	const lists = useQuery({ queryKey: ["lists", "pick"], queryFn: () => listsPage(""), enabled: editable, staleTime: 60_000 });
+	const lists = useQuery({ queryKey: ["work-groups", "pick"], queryFn: () => workGroupsPage(""), enabled: editable, staleTime: 60_000 });
 	const move = useMutation({
-		mutationFn: (list: string) => setItemList(item.id, list),
+		mutationFn: (list: string) => setItemWorkGroup(item.id, list),
 		onSuccess: () => {
 			void client.invalidateQueries({ queryKey: ["item", item.id] });
 			void client.invalidateQueries({ queryKey: ["items"] });
@@ -512,22 +550,22 @@ function TaskListPicker({ item, isOwner, current }: { item: Item; isOwner: boole
 	const options = lists.data?.items ?? [];
 	return (
 		<div className="side-group">
-			<h2>{t("Shared list")}</h2>
+			<h2>{t("Work group")}</h2>
 			<select
-				value={item.list_id ?? ""}
-				aria-label={t("Shared list")}
+				value={item.work_group_id ?? ""}
+				aria-label={t("Work group")}
 				disabled={move.isPending || lists.isPending}
 				onChange={(event) => move.mutate(event.target.value)}
 			>
-				<option value="">{t("Not on a list")}</option>
-				{item.list_id !== undefined && item.list_id !== "" && !options.some((each) => each.id === item.list_id) && <option value={item.list_id}>{current ?? item.list_id}</option>}
+				<option value="">{t("Not on a work group")}</option>
+				{item.work_group_id !== undefined && item.work_group_id !== "" && !options.some((each) => each.id === item.work_group_id) && <option value={item.work_group_id}>{current ?? item.work_group_id}</option>}
 				{options.map((each) => (
 					<option key={each.id} value={each.id}>
 						{each.name}
 					</option>
 				))}
 			</select>
-			{item.stage !== undefined && <p className="quiet">{t("Moving it takes it off its list's workflow.")}</p>}
+			{item.stage !== undefined && <p className="quiet">{t("Moving it takes it off its work group's workflow.")}</p>}
 		</div>
 	);
 }

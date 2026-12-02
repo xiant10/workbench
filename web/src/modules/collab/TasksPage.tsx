@@ -7,8 +7,9 @@ import { useI18n } from "../../lib/i18n.tsx";
 import { LoadMore, usePaged } from "../../lib/paged.tsx";
 import { Empty, Skeleton, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { claimItem, createItem, dueDay, getSettings, type Item, itemsPage, listItems, listOffers, listsPage, type Status, today, updateItem, type Visibility } from "./api.ts";
+import { claimItem, createItem, dueDay, getSettings, type Item, itemsPage, listItems, listOffers, workGroupsPage, type Status, today, updateItem, type Visibility } from "./api.ts";
 import { OfferRow, WaitingRow } from "./offers.tsx";
+import { StageChip } from "./team.tsx";
 
 type View = "owned" | "claimable" | "sent" | "collaborating" | "reports";
 
@@ -67,7 +68,7 @@ function isOverdue(item: Item): boolean {
 }
 
 /** A task in a list of them. A shared list lets every member edit, so it passes `editable`, and its own controls as children. */
-export function ItemRow({ item, editable, children }: { item: Item; editable?: boolean; children?: ReactNode }) {
+export function ItemRow({ item, editable, children, onList }: { item: Item; editable?: boolean; children?: ReactNode; onList?: boolean }) {
 	const { t, day, describe } = useI18n();
 	const { toast } = useFeedback();
 	const { me, path } = useWorkspace();
@@ -107,7 +108,12 @@ export function ItemRow({ item, editable, children }: { item: Item; editable?: b
 				)}
 				{item.due_at !== null && <span className={isOverdue(item) ? "due overdue" : "due"}>{day(item.due_at)}</span>}
 				{children}
-				<span className={`pill ${item.status}`}>{t({ todo: "To do", doing: "In progress", done: "Done", cancelled: "Cancelled" }[item.status])}</span>
+				{/* A task on a workflow stands at its stage, which says more than to do. */}
+				{item.stage !== undefined && item.stage !== "" && !isClosed(item) ? (
+					<StageChip item={item} withList={onList !== true} />
+				) : (
+					<span className={`pill ${item.status}`}>{t({ todo: "To do", doing: "In progress", done: "Done", cancelled: "Cancelled" }[item.status])}</span>
+				)}
 			</div>
 		</li>
 	);
@@ -129,7 +135,7 @@ export function TasksPage() {
 	const items = usePaged(["items", view, filter], (cursor) => itemsPage(filter, cursor));
 	// Counted on every tab, so open work on a list is seen without opening it.
 	const claimable = useQuery({ queryKey: ["items", "claimable-count"], queryFn: () => listItems("view=claimable") });
-	const lists = useQuery({ queryKey: ["lists", "names"], queryFn: () => listsPage(""), enabled: view === "claimable", staleTime: 60_000 });
+	const lists = useQuery({ queryKey: ["work-groups", "names"], queryFn: () => workGroupsPage(""), enabled: view === "claimable", staleTime: 60_000 });
 	const inbox = useQuery({ queryKey: ["offers", "inbox"], queryFn: () => listOffers("inbox") });
 	const sent = useQuery({ queryKey: ["offers", "sent"], queryFn: () => listOffers("sent") });
 	const add = useMutation({
@@ -213,7 +219,7 @@ export function TasksPage() {
 					</button>
 				))}
 			</div>
-			{view === "claimable" && <p className="quiet">{t("Open work on your shared lists that nobody has taken yet.")}</p>}
+			{view === "claimable" && <p className="quiet">{t("Open work on your work groups that nobody has taken yet.")}</p>}
 			<div className="task-filters">
 				<input type="search" value={search} placeholder={t("Search tasks")} aria-label={t("Search tasks")} onChange={(event) => setSearch(event.target.value)} />
 				<select value={due} aria-label={t("Due date")} onChange={(event) => setDue(event.target.value)}>
@@ -225,14 +231,14 @@ export function TasksPage() {
 			{items.isError && <p className="inline-error" role="alert">{t("Couldn't load this. Try again.")} <button type="button" className="link" onClick={() => void items.refetch()}>{t("Retry")}</button></p>}
 			{items.isSuccess && sorted.length === 0 && (
 				filtered ? <Empty icon={CheckSquare} title={t("No tasks match these filters.")} />
-				: view === "claimable" ? <Empty icon={Hand} title={t("Nothing to claim on your lists.")}><Link className="button ghost" to={path("lists")}>{t("Shared lists")}</Link></Empty>
+				: view === "claimable" ? <Empty icon={Hand} title={t("Nothing to claim on your work groups.")}><Link className="button ghost" to={path("work-groups")}>{t("Work groups")}</Link></Empty>
 				: <Empty icon={CheckSquare} title={t(view === "owned" ? "Nothing on your plate. Add a task above." : "Nothing here yet")} />
 			)}
 			<ul className="rows">
 				{sorted.map((item) =>
 					view === "claimable" ? (
 						<ItemRow key={item.id} item={item} editable>
-							{listName(item.list_id) !== undefined && <Link className="chip muted" to={path(`lists/${item.list_id}`)}>{listName(item.list_id)}</Link>}
+							{listName(item.work_group_id) !== undefined && <Link className="chip muted" to={path(`work-groups/${item.work_group_id}`)}>{listName(item.work_group_id)}</Link>}
 							<button type="button" className="ghost small" disabled={claim.isPending} onClick={() => claim.mutate(item.id)}>
 								{t("Claim")}
 							</button>

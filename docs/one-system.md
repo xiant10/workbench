@@ -71,7 +71,7 @@ The same rail, drawn by the same component, in every app:
 - **Apps, each with its sections.** Every app this person has in this tenant, from the same read as the landing page. The current app is expanded and shows its sections; others are one line with their attention count. Opening a section of another app is a plain link to that app's address.
 - **Foot: the account.** One menu: language, theme, profile, settings, platform console where allowed, sign out. The same wording everywhere.
 
-Workbench's own sections are its Home, its capability modules (Tasks, Shared lists, Automations, Knowledge, Approvals, Skills, Connectors) and Administration. Its conversation list stays in Workbench, under its sections, because the rail only shows the current app's detail.
+Workbench's own sections are its Home, its capability modules (Tasks, Teams, Automations, Knowledge, Approvals, Skills, Connectors) and Administration. Its conversation list stays in Workbench, under its sections, because the rail only shows the current app's detail.
 
 On a phone the rail is a drawer behind one button, as Workbench's sidebar is today. Property's top bar and tab strip go.
 

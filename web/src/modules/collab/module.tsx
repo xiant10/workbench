@@ -1,11 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { CheckSquare, Inbox, ListTodo, ShieldCheck } from "lucide-react";
+import { CheckSquare, Inbox, ShieldCheck, UsersRound } from "lucide-react";
+import { Navigate, useLocation } from "react-router-dom";
 import type { WorkbenchModule } from "../types.ts";
 import { AdminPage } from "./AdminPage.tsx";
 import { itemsPage } from "./api.ts";
 import { eventLabel } from "./events.ts";
 import { HomeRows, WaitingRows } from "./HomeRows.tsx";
-import { ListPage, ListsPage } from "./ListsPage.tsx";
+import { WorkGroupPage, WorkGroupsPage } from "./WorkGroupsPage.tsx";
 import { ManagerVisibility } from "./ManagerVisibility.tsx";
 import { SendDialog } from "./SendDialog.tsx";
 import { SessionTaskChip } from "./TaskChip.tsx";
@@ -18,6 +19,12 @@ function PersonName({ id }: { id: string }) {
 	return <>{usePeople().name(id)}</>;
 }
 
+/** A link from before work groups were named so, under /lists or /teams: the same page under /work-groups, with its query kept. */
+function OldLink() {
+	const location = useLocation();
+	return <Navigate replace to={`${location.pathname.replace(/\/(lists|teams)(?=\/|$)/, "/work-groups")}${location.search}`} />;
+}
+
 /** People's work, from `t10-collab`. */
 export const collab: WorkbenchModule = {
 	id: "collab",
@@ -25,17 +32,23 @@ export const collab: WorkbenchModule = {
 	routes: [
 		{ path: "tasks", element: <TasksPage /> },
 		{ path: "tasks/:id", element: <TaskPage /> },
-		{ path: "lists", element: <ListsPage /> },
-		{ path: "lists/:id", element: <ListPage /> },
+		{ path: "work-groups", element: <WorkGroupsPage /> },
+		{ path: "work-groups/:id", element: <WorkGroupPage /> },
+		// Work groups were shared lists, then teams: their old links still open them.
+		{ path: "lists", element: <OldLink /> },
+		{ path: "lists/:id", element: <OldLink /> },
+		{ path: "teams", element: <OldLink /> },
+		{ path: "teams/:id", element: <OldLink /> },
 		{ path: "task-admin", element: <AdminPage /> },
 	],
 	nav: [
 		{ key: "tasks", label: "Tasks", to: "tasks", icon: CheckSquare, unread: true },
-		{ key: "lists", label: "Shared lists", to: "lists", icon: ListTodo },
+		{ key: "work-groups", label: "Work groups", to: "work-groups", icon: UsersRound },
 		{ key: "task-admin", label: "Task admin", to: "task-admin", icon: ShieldCheck, moduleAdmin: true },
 	],
 	eventLabel,
-	records: { work_item: "tasks/:id", list: "lists/:id" },
+	// list until remove-list-aliases: refs from before the rename.
+	records: { work_item: "tasks/:id", work_group: "work-groups/:id", list: "work-groups/:id" },
 	onNotifications: (client: QueryClient) => void client.invalidateQueries({ queryKey: ["offers"] }),
 	HomeRows,
 	WaitingRows,

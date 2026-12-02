@@ -1,0 +1,259 @@
+import { AlertCircle, Bot, Check, CircleDot, FastForward, Flag, Link2, Plus, Undo2, Unplug } from "lucide-react";
+import { type CSSProperties, type DragEvent, useEffect, useRef, useState } from "react";
+import { useI18n } from "../../lib/i18n.tsx";
+import { Avatar } from "../../lib/ui.tsx";
+import type { Stage } from "./api.ts";
+import type { OutputDraft, OutputKind } from "./outputs.ts";
+import { usePeople } from "./usePeople.ts";
+import "./flow.css";
+
+/** A stage as the diagram draws it, from a saved workflow or from the editor's draft. */
+export type FlowStage = { id: string; name: string; holders: string[]; on_changes?: string; guide?: string; skip_when?: string; outputs: { title: string; kind: OutputKind; required: boolean }[] };
+
+export const flowOf = (stages: Stage[]): FlowStage[] =>
+	stages.map((stage, index) => ({
+		id: stage.id ?? `stage_${index}`,
+		name: stage.name,
+		holders: stage.holders,
+		on_changes: stage.on_changes,
+		guide: stage.guide,
+		skip_when: stage.skip_when,
+		outputs: (stage.outputs?.order ?? []).flatMap((key) => {
+			const field = stage.outputs?.properties[key];
+			if (field === undefined) return [];
+			const kind: OutputKind = field.type === "link" ? "link" : field.type === "boolean" ? "boolean" : field.type === "number" || field.type === "integer" ? "number" : field.enum !== undefined ? "choice" : "string";
+			return [{ title: field.title ?? key, kind, required: stage.outputs?.required.includes(key) ?? false }];
+		}),
+	}));
+
+export const flowOfDrafts = (stages: { id: string; name: string; holders: string[]; on_changes: string; guide: string; skip_when: string; outputs: OutputDraft[] }[]): FlowStage[] =>
+	stages.map((stage) => ({
+		...stage,
+		on_changes: stage.on_changes === "" ? undefined : stage.on_changes,
+		outputs: stage.outputs.filter((output) => output.title.trim() !== "").map((output) => ({ title: output.title.trim(), kind: output.kind, required: output.required })),
+	}));
+
+/** Ways back, each in its own lane below the stages so that two never cross: a lane takes spans that don't overlap. */
+function lanes(stages: FlowStage[]) {
+	const edges = stages
+		.map((stage, from) => ({ from, to: stages.findIndex((other) => other.id === stage.on_changes), stage }))
+		.filter((edge) => edge.to >= 0 && edge.to < edge.from)
+		.sort((a, b) => a.from - a.to - (b.from - b.to));
+	const rows: { to: number; from: number }[][] = [];
+	return edges.map((edge) => {
+		let row = rows.findIndex((taken) => taken.every((other) => edge.from < other.to || edge.to > other.from));
+		if (row < 0) row = rows.push([]) - 1;
+		rows[row]?.push(edge);
+		return { ...edge, row };
+	});
+}
+
+export type FlowEdit = {
+	/** A stage's ID, or "settings" for the start. */
+	selected: string;
+	onSelect(id: string): void;
+	onInsert(at: number): void;
+	onMove(from: number, to: number): void;
+	problems: Record<string, string[]>;
+};
+
+/**
+ * A list's workflow as a flow: a start, its stages left to right with who holds each and what each hands on, done, and each
+ * way back drawn underneath. On a task it marks where the task is; in the editor each stage is picked, dragged or added to.
+ */
+export function FlowDiagram({
+	stages,
+	current,
+	compact,
+	counts,
+	autoStart,
+	edit,
+	nameOf,
+	noRunner,
+}: {
+	stages: FlowStage[];
+	current?: string;
+	compact?: boolean;
+	counts?: Record<string, number>;
+	autoStart?: boolean;
+	edit?: FlowEdit;
+	/** Names holders that aren't accounts yet, such as New team's roles before it makes them. */
+	nameOf?: (holder: string) => string | undefined;
+	/** Holders whose work only a runner beside the code takes, and that have none connected. */
+	noRunner?: Set<string>;
+}) {
+	const { t } = useI18n();
+	const people = usePeople();
+	const name = (holder: string) => nameOf?.(holder) ?? people.name(holder);
+	const [dragging, setDragging] = useState<number | null>(null);
+	const box = useRef<HTMLDivElement>(null);
+	// Where a task stands is in view on a narrow screen too: the flow scrolls its own row, never the page.
+	useEffect(() => {
+		const flow = box.current;
+		const here = flow?.querySelector<HTMLElement>(".flow-node.current");
+		if (flow === null || here === null || here === undefined || flow.scrollWidth <= flow.clientWidth) return;
+		const at = here.getBoundingClientRect();
+		flow.scrollLeft += at.left - flow.getBoundingClientRect().left - (flow.clientWidth - at.width) / 2;
+	}, [current]);
+	const [over, setOver] = useState<number | null>(null);
+	const at = stages.findIndex((stage) => stage.id === current);
+	const back = lanes(stages);
+	const columns = stages.length + 2;
+	const drop = (index: number) => (event: DragEvent) => {
+		event.preventDefault();
+		if (dragging !== null && dragging !== index) edit?.onMove(dragging, index);
+		setDragging(null);
+		setOver(null);
+	};
+	const arrow = (after: number) => (
+		<span className="flow-arrow" aria-hidden={edit === undefined ? "true" : undefined}>
+			<svg viewBox="0 0 40 10" preserveAspectRatio="none" aria-hidden="true">
+				<line x1="0" y1="5" x2="36" y2="5" />
+				<path d="M33 1 L39 5 L33 9" />
+			</svg>
+			{edit !== undefined && stages.length < 12 && (
+				<button type="button" className="flow-insert" aria-label={after === 0 ? t("Add a stage at the start") : t("Add a stage after {stage}", { stage: stages[after - 1]?.name || t("Stage {n}", { n: after }) })} onClick={() => edit.onInsert(after)}>
+					<Plus size={12} aria-hidden="true" />
+				</button>
+			)}
+		</span>
+	);
+	return (
+		<div ref={box} className={`flow${compact === true ? " compact" : ""}${edit !== undefined ? " editing" : ""}`}>
+			<ol className="flow-grid" style={{ gridTemplateColumns: `auto repeat(${stages.length}, minmax(${compact === true ? 8 : 9.5}rem, 1fr)) auto` }} aria-label={t("Workflow")}>
+				<li className="flow-cell flow-end-cell" style={{ gridColumn: 1, gridRow: 1 }}>
+					{edit === undefined ? (
+						<span className="flow-terminal" title={autoStart === true ? t("New tasks start at {stage}.", { stage: stages[0]?.name ?? "" }) : t("Tasks join the workflow when someone starts them.")}>
+							<CircleDot size={14} aria-hidden="true" />
+							{t("Start")}
+						</span>
+					) : (
+						<button type="button" className={`flow-terminal${edit.selected === "settings" ? " selected" : ""}`} aria-pressed={edit.selected === "settings"} onClick={() => edit.onSelect("settings")}>
+							<CircleDot size={14} aria-hidden="true" />
+							{t("Start")}
+						</button>
+					)}
+					{arrow(0)}
+				</li>
+				{stages.map((stage, index) => {
+					const problems = edit?.problems[stage.id] ?? [];
+					const state = index === at ? " current" : at >= 0 && index < at ? " passed" : "";
+					const body = (
+						<>
+							<span className="flow-node-head">
+								<span className="flow-index" aria-hidden="true">
+									{state === " passed" ? <Check size={11} /> : index + 1}
+								</span>
+								<strong className="flow-name">{stage.name || t("Untitled stage")}</strong>
+								{counts !== undefined && (counts[stage.id] ?? 0) > 0 && <span className="flow-count">{t("{n} open", { n: counts[stage.id] ?? 0 })}</span>}
+								{problems.length > 0 && <AlertCircle size={14} className="flow-problem" aria-label={problems.join(". ")} />}
+								{index === at && <span className="flow-here">{t("Here")}</span>}
+							</span>
+							<span className="flow-holders">
+								{stage.holders.filter((holder) => holder !== "").length === 0 ? (
+									<span className="quiet">{t("No holder yet")}</span>
+								) : (
+									stage.holders
+										.filter((holder) => holder !== "")
+										.map((holder) => (
+											<span key={holder} className="flow-holder">
+												<Avatar name={name(holder)} size={compact === true ? 18 : 20} />
+												<span className="flow-holder-name">{name(holder)}</span>
+												{(holder.startsWith("acc_") || holder.startsWith("role:")) && <Bot size={12} className="quiet" aria-label={t("Agent")} />}
+											</span>
+										))
+								)}
+							</span>
+							{stage.holders.some((holder) => noRunner?.has(holder) === true) && (
+								<span
+									className="flow-norunner"
+									title={t("{name} works through a runner beside your code, and none is connected, so its work waits.", { name: stage.holders.filter((holder) => noRunner?.has(holder) === true).map(name).join(", ") })}
+								>
+									<Unplug size={11} aria-hidden="true" />
+									{t("No runner")}
+								</span>
+							)}
+							{compact !== true && stage.outputs.length > 0 && (
+								<span className="flow-outputs">
+									<span className="flow-label" aria-hidden="true">{t("Hands on")}</span>
+									<span className="sr-only">{t("{stage} hands on:", { stage: stage.name })} </span>
+									{stage.outputs.map((output, i) => (
+										<span key={i} className={`flow-output${output.required ? " required" : ""}`} title={output.required ? t("Required") : t("Optional")}>
+											{output.kind === "link" && <Link2 size={11} aria-hidden="true" />}
+											{output.title}
+											{output.required && <span className="sr-only"> {t("(required)")}</span>}
+											{i < stage.outputs.length - 1 && <span className="sr-only">, </span>}
+										</span>
+									))}
+								</span>
+							)}
+							{compact !== true && stage.guide !== undefined && stage.guide !== "" && <span className="flow-guide">{stage.guide}</span>}
+							{index > 0 && stage.skip_when !== undefined && stage.skip_when !== "" && (
+								<span className="flow-skip" title={t("May be skipped when: {when}", { when: stage.skip_when })}>
+									<FastForward size={11} aria-hidden="true" />
+									{compact === true ? t("optional") : t("Skip when {when}", { when: stage.skip_when })}
+								</span>
+							)}
+						</>
+					);
+					return (
+						<li
+							key={stage.id}
+							className={`flow-cell${over === index && dragging !== index ? " drop" : ""}${dragging === index ? " dragging" : ""}`}
+							style={{ gridColumn: index + 2, gridRow: 1 }}
+							onDragOver={edit === undefined ? undefined : (event) => { event.preventDefault(); setOver(index); }}
+							onDragLeave={edit === undefined ? undefined : () => setOver((was) => (was === index ? null : was))}
+							onDrop={edit === undefined ? undefined : drop(index)}
+						>
+							{edit === undefined ? (
+								<div className={`flow-node${state}`} aria-current={index === at ? "step" : undefined}>
+									{body}
+								</div>
+							) : (
+								<button
+									type="button"
+									className={`flow-node${edit.selected === stage.id ? " selected" : ""}${problems.length > 0 ? " invalid" : ""}`}
+									aria-pressed={edit.selected === stage.id}
+									aria-label={t("Edit {stage}", { stage: stage.name || t("Stage {n}", { n: index + 1 }) })}
+									draggable
+									onDragStart={(event) => {
+										event.dataTransfer.effectAllowed = "move";
+										event.dataTransfer.setData("text/plain", stage.id);
+										setDragging(index);
+									}}
+									onDragEnd={() => {
+										setDragging(null);
+										setOver(null);
+									}}
+									onClick={() => edit.onSelect(stage.id)}
+								>
+									{body}
+								</button>
+							)}
+							{arrow(index + 1)}
+						</li>
+					);
+				})}
+				<li className="flow-cell flow-end-cell" style={{ gridColumn: columns, gridRow: 1 }}>
+					<span className="flow-terminal done">
+						<Flag size={13} aria-hidden="true" />
+						{t("Done")}
+					</span>
+				</li>
+				{back.map((edge) => (
+					<li
+						key={edge.stage.id}
+						className="flow-back"
+						style={{ gridColumn: `${edge.to + 2} / ${edge.from + 3}`, gridRow: edge.row + 2, "--span": edge.from - edge.to + 1, "--depth": edge.row } as CSSProperties}
+					>
+						<span className="flow-back-line" aria-hidden="true" />
+						<span className="flow-back-label">
+							<Undo2 size={11} aria-hidden="true" />
+							{t("{from} sends changes back to {to}", { from: edge.stage.name, to: stages[edge.to]?.name ?? "" })}
+						</span>
+					</li>
+				))}
+			</ol>
+		</div>
+	);
+}

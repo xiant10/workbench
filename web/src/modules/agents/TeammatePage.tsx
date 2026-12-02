@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Bot, CircleAlert, Copy, KeyRound, LockKeyhole, Pause, Play, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -6,7 +6,9 @@ import { useMemberName } from "../../admin/members.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Dialog, Empty, Setting, Skeleton } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { workItemOf } from "../collab/api.ts";
+import { getWorkGroup, listItems, workItemOf } from "../collab/api.ts";
+import { AgentWorkBadge, agentOn, useAgentWork } from "../collab/agentWork.tsx";
+import { StageChip } from "../collab/team.tsx";
 import { runCause } from "../collab/events.ts";
 import { PersonPicker } from "../collab/PersonPicker.tsx";
 import { getAgentSettings } from "./api.ts";
@@ -22,9 +24,10 @@ import {
 	getTeammate,
 	type Intake,
 	getTeammateHistory,
-	intakeLists,
+	intakeWorkGroups,
 	listTeammates,
 	newRunnerKey,
+	needsUpdate,
 	partsOf,
 	publishTeammateConfig,
 	putIntake,
@@ -175,7 +178,8 @@ export function TeammatePage() {
 	const automation = parts.data?.automation;
 	const firings = useQuery({ queryKey: ["teammate-firings", automation?.id], queryFn: () => getIntakeAutomation(automation!.id), enabled: automation !== undefined });
 	const settings = useQuery({ queryKey: ["agent-settings"], queryFn: getAgentSettings, enabled: isAdmin });
-	const external = settings.data?.agents.find((entry) => entry.name === teammate?.agent)?.external === true;
+	const agentEntry = settings.data?.agents.find((entry) => entry.name === teammate?.agent);
+	const external = agentEntry?.external === true;
 	const refresh = () => {
 		void client.invalidateQueries({ queryKey: ["teammate", id] });
 		void client.invalidateQueries({ queryKey: ["teammate-parts"] });
@@ -226,8 +230,8 @@ export function TeammatePage() {
 						<Bot size={20} aria-hidden="true" /> {teammate.title}
 					</h1>
 					<span className="quiet">
-						{t("Built on {agent}", { agent: teammate.agent })}
-						{external && ` · ${t("Runs outside t10")}`}
+						{t("Built on {agent}", { agent: agentEntry?.title ?? teammate.agent })}
+						{external && ` · ${t("Runs beside your code")}`}
 					</span>
 				</div>
 				{!removed && (
@@ -241,6 +245,16 @@ export function TeammatePage() {
 					</div>
 				)}
 			</header>
+			{receiving && !removed && needsUpdate(parts.data.automation!, external) && (
+				<div className="card warn" role="status" data-testid="needs-update">
+					<p>
+						<CircleAlert size={14} aria-hidden="true" /> {t("Needs an update: its intake doesn't hear questions, or doesn't start from the brief.")}
+					</p>
+					<button type="button" className="primary small" disabled={finish.isPending} onClick={() => finish.mutate(teammate)}>
+						{t("Update it")}
+					</button>
+				</div>
+			)}
 			{parts.isSuccess && !receiving && !removed && (
 				<div className="card warn" role="status">
 					<p>
@@ -258,6 +272,7 @@ export function TeammatePage() {
 				</Setting>
 				{automation?.notify_user !== undefined && automation.notify_user !== "" && <Setting title={t("Its notices go to")}>{nameOf(automation.notify_user)}</Setting>}
 			</div>
+			{!removed && <TeammateTeams account={teammate.account} />}
 			{!removed && automation?.target === "external" && <RunnerCard automation={automation.id} />}
 			{!removed && <TeammateInstructions id={id} view={view.data} onPublished={refresh} />}
 			{!removed && <WhoMaySend account={teammate.account} onSaved={refresh} />}
@@ -297,6 +312,55 @@ export function TeammatePage() {
 						</button>
 					</div>
 				</Dialog>
+			)}
+		</div>
+	);
+}
+
+/** The teams the teammate takes work from, each with the stages it holds there, so its page leads back to its work. */
+function TeammateTeams({ account }: { account: string }) {
+	const { t } = useI18n();
+	const { path } = useWorkspace();
+	const intake = useQuery({ queryKey: ["teammate-intake", account], queryFn: () => getIntake(account).catch(() => undefined) });
+	const names = useQuery({ queryKey: ["intake-work-groups"], queryFn: intakeWorkGroups });
+	const ids = intake.data?.work_groups ?? [];
+	const lists = useQueries({ queries: ids.map((id) => ({ queryKey: ["work-group", id], queryFn: () => getWorkGroup(id), retry: false, staleTime: 60_000 })) });
+	// What it holds now, on the teams the reader can see.
+	const tasks = useQueries({ queries: ids.map((id) => ({ queryKey: ["items", "work-group", id, "all"], queryFn: () => listItems(`view=work_group&work_group=${id}`), retry: false, refetchInterval: 30_000 })) });
+	const holds = tasks.flatMap((query) => (query.data ?? []).filter((item) => agentOn(item) === account));
+	const work = useAgentWork(holds);
+	if (ids.length === 0) return null;
+	return (
+		<div className="card" data-testid="teammate-teams">
+			<h2>{t("Work groups")}</h2>
+			<ul className="plain-list">
+				{ids.map((id, i) => {
+					const list = lists[i]?.data;
+					const held = (list?.workflow?.stages ?? []).filter((stage) => stage.holders.includes(account));
+					return (
+						<li key={id}>
+							<Link to={path(`work-groups/${id}`)}>{list?.name ?? names.data?.find((each) => each.id === id)?.name ?? t("A work group that's gone")}</Link>
+							{held.length > 0 ? <span className="quiet"> · {t("Holds {stage}", { stage: held.map((stage) => stage.name).join(", ") })}</span> : <span className="quiet"> · {t("Takes work from it")}</span>}
+						</li>
+					);
+				})}
+			</ul>
+			<h2>{t("What it holds now")}</h2>
+			{holds.length === 0 ? (
+				<p className="quiet">{t("Nothing: it's waiting for work.")}</p>
+			) : (
+				<ul className="agent-holds" aria-label={t("What it holds now")}>
+					{holds.map((item) => {
+						const state = work.get(item.id);
+						return (
+							<li key={item.id}>
+								<Link to={path(`tasks/${item.id}`)}>{item.title}</Link>
+								<StageChip item={item} withList />
+								{state !== undefined && <AgentWorkBadge work={state} />}
+							</li>
+						);
+					})}
+				</ul>
 			)}
 		</div>
 	);
@@ -363,8 +427,8 @@ function WhoMaySend({ account, onSaved }: { account: string; onSaved(): void }) 
 	const { t } = useI18n();
 	const client = useQueryClient();
 	const intake = useQuery({ queryKey: ["teammate-intake", account], queryFn: () => getIntake(account).catch(() => undefined) });
-	const lists = useQuery({ queryKey: ["intake-lists"], queryFn: intakeLists });
-	const current: Intake = intake.data ?? { user_id: account, everyone: false, units: [], lists: [] };
+	const lists = useQuery({ queryKey: ["intake-work-groups"], queryFn: intakeWorkGroups });
+	const current: Intake = intake.data ?? { user_id: account, everyone: false, units: [], work_groups: [] };
 	const save = useMutation({
 		mutationFn: (next: Partial<Intake>) => putIntake({ ...current, ...next, user_id: account }),
 		onSuccess: () => {
@@ -372,8 +436,8 @@ function WhoMaySend({ account, onSaved }: { account: string; onSaved(): void }) 
 			onSaved();
 		},
 	});
-	const nameOf = (id: string) => lists.data?.find((l) => l.id === id)?.name ?? t("A list that's gone");
-	const addable = (lists.data ?? []).filter((l) => !l.archived && !current.lists.includes(l.id));
+	const nameOf = (id: string) => lists.data?.find((l) => l.id === id)?.name ?? t("A work group that's gone");
+	const addable = (lists.data ?? []).filter((l) => !l.archived && !current.work_groups.includes(l.id));
 	return (
 		<div className="card">
 			<h2>{t("Who can send it work")}</h2>
@@ -383,13 +447,13 @@ function WhoMaySend({ account, onSaved }: { account: string; onSaved(): void }) 
 			</label>
 			{!current.everyone && (
 				<div className="field">
-					<span>{t("Members of these shared lists")}</span>
-					{current.lists.length > 0 && (
+					<span>{t("Members of these work groups")}</span>
+					{current.work_groups.length > 0 && (
 						<p>
-							{current.lists.map((id) => (
+							{current.work_groups.map((id) => (
 								<span key={id} className="chip">
 									{nameOf(id)}{" "}
-									<button type="button" className="link" disabled={save.isPending} aria-label={t("Remove {name}", { name: nameOf(id) })} onClick={() => save.mutate({ lists: current.lists.filter((l) => l !== id) })}>
+									<button type="button" className="link" disabled={save.isPending} aria-label={t("Remove {name}", { name: nameOf(id) })} onClick={() => save.mutate({ work_groups: current.work_groups.filter((l) => l !== id) })}>
 										×
 									</button>
 								</span>
@@ -397,8 +461,8 @@ function WhoMaySend({ account, onSaved }: { account: string; onSaved(): void }) 
 						</p>
 					)}
 					{addable.length > 0 && (
-						<select value="" disabled={save.isPending} aria-label={t("Add a list")} onChange={(event) => event.target.value !== "" && save.mutate({ lists: [...current.lists, event.target.value] })}>
-							<option value="">{t("Add a list…")}</option>
+						<select value="" disabled={save.isPending} aria-label={t("Add a work group")} onChange={(event) => event.target.value !== "" && save.mutate({ work_groups: [...current.work_groups, event.target.value] })}>
+							<option value="">{t("Add a work group…")}</option>
 							{addable.map((l) => (
 								<option key={l.id} value={l.id}>
 									{l.name}
@@ -406,7 +470,7 @@ function WhoMaySend({ account, onSaved }: { account: string; onSaved(): void }) 
 							))}
 						</select>
 					)}
-					<span className="quiet">{t("Such as your team's list: put its people and agent teammates on it, and they can pass work to each other.")}</span>
+					<span className="quiet">{t("Such as its work group: everyone on a work group, people and agent teammates, can pass work to each other.")}</span>
 				</div>
 			)}
 			<p className="quiet">{t("Its manager can always give it work.")}</p>

@@ -1,4 +1,4 @@
-import { postJSON, request } from "../../lib/api.ts";
+import { ApiError, postJSON, request } from "../../lib/api.ts";
 import type { Page } from "../../lib/paged.tsx";
 
 export type Status = "todo" | "doing" | "done" | "cancelled";
@@ -12,7 +12,7 @@ export type Item = {
 	priority: Priority;
 	due_at: string | null;
 	creator_id: string;
-	list_id?: string;
+	work_group_id?: string;
 	version: number;
 	owners: string[];
 	collaborators: string[];
@@ -46,6 +46,8 @@ export type Item = {
 	visibility?: "team" | "participants";
 	/** The type's transitions the reader may take now. Only a single read has it. */
 	moves?: Move[];
+	/** Its open questions: who waits on whom, and since when. Only a single read has it. */
+	questions?: Question[];
 };
 
 /** A field a type declares: a small part of JSON Schema, so any type can be drawn. */
@@ -69,8 +71,42 @@ export type MoveResult = { reply?: string; links?: { url: string; title: string 
  * A step of a list's workflow. The item goes to one of `holders` (`holder` is the first): the one that held it before, or else the least busy.
  * `on_changes` is the earlier stage an item goes back to when its holder finds something; `skip_when` says when the holder before may pass over it.
  */
-export type Stage = { id?: string; name: string; holders: string[]; holder: string; on_changes?: string; guide?: string; skip_when?: string };
-export type Workflow = { list_id: string; version: number; stages: Stage[]; rounds: number; lead: string; auto_start: boolean; updated_by: string; updated_at: string };
+export type Stage = { id?: string; name: string; holders: string[]; holder: string; on_changes?: string; guide?: string; skip_when?: string; outputs?: StageOutputs };
+/** A field a stage's pass fills: an item type's kinds, plus link, a URL with an optional title. */
+export type OutputField = { type: "string" | "integer" | "number" | "boolean" | "link"; title?: string; enum?: (string | number | boolean)[] };
+/** What a stage owes when its holder passes it, in the form item types use, and which of the fields are required. */
+export type StageOutputs = { type?: "object"; properties: Record<string, OutputField>; order: string[]; required: string[] };
+/** A list's charter: its owners' conventions and definition of done, with who wrote it. */
+export type Charter = { text: string; by: string; at: string };
+/** A move along a workflow as it was made, with what the stage handed on. */
+export type Handoff = {
+	id: string;
+	from_stage?: string;
+	to_stage?: string;
+	result: "pass" | "changes" | "moved" | "started" | "lead";
+	round: number;
+	by: string;
+	to?: string;
+	note: string;
+	output: Record<string, unknown>;
+	at: string;
+};
+/** A question an item's owner asked a member who can read it. `to` is who is asked now; `first_to` who was asked first. */
+export type Question = {
+	id: string;
+	item_id: string;
+	asker: string;
+	to: string;
+	first_to: string;
+	question: string;
+	answer?: string;
+	answered_by?: string;
+	state: "open" | "answered" | "withdrawn" | "closed";
+	asked_at: string;
+	answered_at?: string;
+	readdressed_at?: string;
+};
+export type Workflow = { work_group_id: string; version: number; stages: Stage[]; rounds: number; lead: string; auto_start: boolean; updated_by: string; updated_at: string };
 /** Where a result takes an item: a stage and its holder (or holders, one picked at the move), done, or the lead when it went back too often. */
 export type Step = { stage?: string; name?: string; to?: string; holders?: string[]; skips?: string[]; done?: boolean; reason?: "rounds" | "holder_gone" };
 export type Place = { workflow: Workflow; stage: Stage | null; pass?: Step; changes?: Step; skip?: Step[]; rounds: number };
@@ -111,20 +147,22 @@ export type ItemEvent = { id: string; item_id: string; actor_user_id: string; ki
 /** `agent` marks an agent teammate. */
 export type Person = { user_id: string; display_name: string; org_unit_id: string; agent?: boolean };
 export type Unit = { id: string; name: string };
-export type ListRole = "owner" | "member";
-export type TaskList = {
+export type WorkGroupRole = "owner" | "member";
+export type WorkGroup = {
 	id: string;
 	name: string;
 	org_unit_id?: string;
 	archived_at?: string | null;
 	/** `holds`: a plain member who agreed to hold stages of the list's workflow; owners and agents need not. */
-	members?: { user_id: string; role: ListRole; source: "manual" | "org"; holds?: boolean }[];
+	members?: { user_id: string; role: WorkGroupRole; source: "manual" | "org"; holds?: boolean }[];
 	/** Only on a page of lists. */
 	counts?: { open: number; unclaimed: number; members: number };
 	/** Only on a page of lists. */
 	has_workflow?: boolean;
 	/** Only on a single read, when the list has one. */
 	workflow?: Workflow;
+	/** Only on a single read, when its owners wrote one. */
+	charter?: Charter;
 };
 export type Visibility = "none" | "direct_reports" | "all_reports";
 
@@ -140,7 +178,7 @@ async function page<T>(path: string, key: string, cursor: string): Promise<Page<
 export const itemsPage = (query: string, cursor: string) => page<Item>(`/work-items?${query}`, "items", cursor);
 export const commentsPage = (id: string, cursor: string) => page<Comment>(`/work-items/${id}/comments`, "comments", cursor);
 export const eventsPage = (id: string, cursor: string) => page<ItemEvent>(`/work-items/${id}/events`, "events", cursor);
-export const listsPage = (cursor: string, archived = false) => page<TaskList>(`/lists${archived ? "?archived=true" : ""}`, "lists", cursor);
+export const workGroupsPage = (cursor: string, archived = false) => page<WorkGroup>(`/work-groups${archived ? "?archived=true" : ""}`, "work_groups", cursor);
 /** A summary's first page: Home shows only a few of these. */
 export const listItems = async (query: string) => (await request<{ items: Item[] }>(`${base}/work-items?${query}&limit=100`)).items;
 export const getItem = (id: string) => request<Item>(`${base}/work-items/${id}`);
@@ -151,9 +189,9 @@ export const listTypes = async () => (await request<{ types: ItemType[] }>(`${ba
 /** Take one of a typed item's moves, with its note and result. */
 export const transitionItem = (id: string, body: { transition: string; note?: string; payload?: MoveResult; version?: number }) => postJSON<Item>(`${base}/work-items/${id}/transition`, body);
 /** Agree to hold stages of a list's workflow, or stop. */
-export const setHolding = (id: string, agree: boolean) => send<void>(agree ? "PUT" : "DELETE", `/lists/${id}/holding`);
+export const setHolding = (id: string, agree: boolean) => send<void>(agree ? "PUT" : "DELETE", `/work-groups/${id}/holding`);
 /** Put a task you own on a shared list you're on, or take it off with "". */
-export const setItemList = (id: string, list: string) => send<Item>("PUT", `/work-items/${id}/list`, { list_id: list });
+export const setItemWorkGroup = (id: string, list: string) => send<Item>("PUT", `/work-items/${id}/work-group`, { work_group_id: list });
 export const claimItem = (id: string) => postJSON<Item>(`${base}/work-items/${id}/claim`, {});
 export const stopOwning = (id: string) => send<void>("DELETE", `/work-items/${id}/owners/me`);
 export const addCollaborator = (id: string, user: string) => send<void>("PUT", `/work-items/${id}/collaborators/${user}`);
@@ -163,8 +201,27 @@ export const addComment = (id: string, body: string, mentions: string[] = []) =>
 export const addLink = (id: string, link: { url: string; title?: string; kind?: LinkKind }) => postJSON<ItemLink>(`${base}/work-items/${id}/links`, link);
 export const removeLink = (id: string, link: string) => send<void>("DELETE", `/work-items/${id}/links/${link}`);
 export const sendItem = (id: string, body: Record<string, unknown>) => postJSON<Offer>(`${base}/work-items/${id}/send`, body);
-/** Finish the caller's stage: pass to the next, or send back with what to fix. */
-export const advanceItem = (id: string, result: "pass" | "changes", note: string, to?: string) => postJSON<Item>(`${base}/work-items/${id}/advance`, { result, note, to });
+/** Finish the caller's stage: pass to the next, with the stage's outputs, or send back with what to fix. */
+export const advanceItem = (id: string, result: "pass" | "changes", note: string, to?: string, output?: Record<string, unknown>) =>
+	postJSON<Item>(`${base}/work-items/${id}/advance`, { result, note, to, ...(output === undefined ? {} : { output }) });
+
+/**
+ * The fields an `output_invalid` refusal names, each as missing, invalid or unknown. Collab's message names them as "key is why",
+ * with the stage's own keys, so it reads the same from the route and the tool.
+ */
+export function outputProblems(error: unknown): Record<string, "missing" | "invalid" | "unknown"> | undefined {
+	if (!(error instanceof ApiError) || error.code !== "output_invalid") return undefined;
+	const found: Record<string, "missing" | "invalid" | "unknown"> = {};
+	for (const match of error.message.matchAll(/([a-z][a-z0-9_]*) is (missing|invalid|unknown)/g)) found[match[1] as string] = match[2] as "missing" | "invalid" | "unknown";
+	return found;
+}
+export const listHandoffs = async (id: string) => (await request<{ handoffs: Handoff[] }>(`${base}/work-items/${id}/handoffs`)).handoffs;
+export const listQuestions = async (id: string) => (await request<{ questions: Question[] }>(`${base}/work-items/${id}/questions`)).questions;
+export const askQuestion = (id: string, to: string, question: string) => postJSON<Question>(`${base}/work-items/${id}/questions`, { to, question });
+export const answerQuestion = (id: string, answer: string) => postJSON<Question>(`${base}/questions/${id}/answer`, { answer });
+export const withdrawQuestion = (id: string) => send<Question>("DELETE", `/questions/${id}`);
+/** Set a list's charter, as an owner, or clear it with "". */
+export const setCharter = (id: string, text: string) => (text === "" ? send<void>("DELETE", `/work-groups/${id}/charter`) : send<Charter>("PUT", `/work-groups/${id}/charter`, { text }));
 /** Start an item on its list's workflow, the first stage when `stage` is left out, or put it at a stage. */
 export const putAtStage = (id: string, stage?: string, note = "") => postJSON<Item>(`${base}/work-items/${id}/stage`, { stage, note });
 
@@ -176,25 +233,26 @@ export const withdrawOffer = (id: string) => postJSON<Offer>(`${base}/offers/${i
 export const findPeople = async (q: string) => (await request<{ people: Person[] }>(`${base}/people?q=${encodeURIComponent(q)}&limit=200`)).people;
 export const listUnits = async () => (await request<{ units: Unit[] }>(`${base}/units`)).units;
 
-export const getList = (id: string) => request<TaskList>(`${base}/lists/${id}`);
-export const createList = (name: string) => postJSON<TaskList>(`${base}/lists`, { name });
-export const putListMember = (id: string, user: string, role: ListRole = "member") => send<void>("PUT", `/lists/${id}/members/${user}`, { role });
+export const getWorkGroup = (id: string) => request<WorkGroup>(`${base}/work-groups/${id}`);
+/** A client_ref makes a retry return the list the first call made. */
+export const createWorkGroup = (name: string, clientRef?: string) => postJSON<WorkGroup>(`${base}/work-groups`, { name, ...(clientRef === undefined ? {} : { client_ref: clientRef }) });
+export const putWorkGroupMember = (id: string, user: string, role: WorkGroupRole = "member") => send<void>("PUT", `/work-groups/${id}/members/${user}`, { role });
 /** Rename, archive, or link a team. An empty `org_unit_id` clears the link. */
-export const updateList = (id: string, patch: { name?: string; archived?: boolean; org_unit_id?: string }) => send<TaskList>("PATCH", `/lists/${id}`, patch);
-export const removeListMember = (id: string, user: string) => send<void>("DELETE", `/lists/${id}/members/${user}`);
-export const setWorkflow = (id: string, workflow: { stages: Omit<Stage, "holder">[]; rounds: number; lead: string; auto_start: boolean }) => send<Workflow>("PUT", `/lists/${id}/workflow`, workflow);
-export const removeWorkflow = (id: string) => send<void>("DELETE", `/lists/${id}/workflow`);
+export const updateWorkGroup = (id: string, patch: { name?: string; archived?: boolean; org_unit_id?: string }) => send<WorkGroup>("PATCH", `/work-groups/${id}`, patch);
+export const removeWorkGroupMember = (id: string, user: string) => send<void>("DELETE", `/work-groups/${id}/members/${user}`);
+export const setWorkflow = (id: string, workflow: { stages: Omit<Stage, "holder">[]; rounds: number; lead: string; auto_start: boolean }) => send<Workflow>("PUT", `/work-groups/${id}/workflow`, workflow);
+export const removeWorkflow = (id: string) => send<void>("DELETE", `/work-groups/${id}/workflow`);
 
 /** A task whose owners left or are suspended, as an admin sees it: its title and owners, never the work. */
 export type QueuedItem = { id: string; title: string; status: Status; owners: string[]; reason: "no_successor" | "owner_suspended"; queued_at: string };
 /** A shared list nobody active can manage, or with open tasks and nobody active on it. */
-export type QueuedList = { id: string; name: string; reason: "no_active_owner" | "no_active_members"; queued_at: string };
+export type QueuedWorkGroup = { id: string; name: string; reason: "no_active_owner" | "no_active_members"; queued_at: string };
 export const queuedItemsPage = (cursor: string) => page<QueuedItem>("/admin/departures", "items", cursor);
-export const queuedListsPage = (cursor: string) => page<QueuedList>("/admin/departures/lists", "lists", cursor);
+export const queuedWorkGroupsPage = (cursor: string) => page<QueuedWorkGroup>("/admin/departures/work-groups", "work_groups", cursor);
 /** Give a waiting task to someone, who owns it at once. */
 export const reassignItem = (id: string, to: string) => postJSON<unknown>(`${base}/admin/departures/${id}/reassign`, { to });
 /** Make someone the owner of a waiting list. */
-export const setListOwner = (id: string, to: string) => send<void>("POST", `/admin/departures/lists/${id}/owner`, { to });
+export const setWorkGroupOwner = (id: string, to: string) => send<void>("POST", `/admin/departures/work-groups/${id}/owner`, { to });
 
 export const getSettings = () => request<{ manager_visibility: Visibility }>(`${base}/settings`);
 export const putSettings = (manager_visibility: Visibility) => send<{ manager_visibility: Visibility }>("PUT", "/admin/settings", { manager_visibility });
