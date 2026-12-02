@@ -1,9 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { Clock, MessageCircleQuestion, Route, UserCheck, UserX } from "lucide-react";
+import { AlertTriangle, Clock, MessageCircleQuestion, Route, UserCheck, UserX } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useI18n } from "../../lib/i18n.tsx";
 import { usePaged } from "../../lib/paged.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
+import { agentOn } from "./agentState.ts";
 import { dueDay, itemsPage, listItems, listOffers, today } from "./api.ts";
 import { OfferRow, WaitingRow } from "./offers.tsx";
 import { StageChip } from "./team.tsx";
@@ -18,6 +19,8 @@ export function HomeRows() {
 	const owned = usePaged(["items", "owned"], (cursor) => itemsPage("view=owned", cursor));
 	// Tasks with a question that waits on this person's answer.
 	const asked = useQuery({ queryKey: ["items", "asked"], queryFn: () => listItems("view=asked") });
+	// Tasks whose agent teammate stopped without acting, where collab told this person: the workflow's lead, or who sent it.
+	const stalled = useQuery({ queryKey: ["items", "stalled"], queryFn: () => listItems("view=stalled") });
 	const pending = (Array.isArray(inbox.data) ? inbox.data : []).filter((offer) => offer.state === "pending");
 	// Tasks that reached a workflow stage this person holds: their turn, which says more than who assigned it.
 	const turns = (Array.isArray(owned.data) ? owned.data : []).filter((item) => item.stage !== undefined && item.stage !== "" && (item.status === "todo" || item.status === "doing"));
@@ -38,6 +41,16 @@ export function HomeRows() {
 					</span>
 					<div className="row-main">
 						<Link to={path(`tasks/${item.id}`)}>{t("A question on {title} waits on your answer", { title: item.title })}</Link>
+					</div>
+				</li>
+			))}
+			{(Array.isArray(stalled.data) ? stalled.data : []).map((item) => (
+				<li key={`stalled-${item.id}`} className="row" data-testid="home-stalled">
+					<span className="row-icon warn">
+						<AlertTriangle size={16} aria-hidden="true" />
+					</span>
+					<div className="row-main">
+						<Link to={path(`tasks/${item.id}`)}>{t("{name} stopped without acting on {title}", { name: name(agentOn(item) ?? ""), title: item.title })}</Link>
 					</div>
 				</li>
 			))}

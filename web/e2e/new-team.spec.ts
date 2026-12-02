@@ -104,6 +104,97 @@ test("a work group whose workflow save failed is finished from its list", async 
 	await expect(page.getByTestId("team-setup")).toHaveCount(0);
 });
 
+/** A Software delivery work group made in another browser: its Builder and Reviewer were made, its Tester wasn't. */
+function halfMade(w: World) {
+	w.people.push({ user_id: "acc_b", display_name: "Ada's builder", agent: true }, { user_id: "acc_r", display_name: "Reviewer", agent: true });
+	const list = w.addList("Payments", "usr_lead");
+	list.template = "software";
+	list.members.push({ user_id: "usr_a", role: "owner", source: "manual" }, { user_id: "acc_b", role: "member", source: "manual", team_role: "builder" }, { user_id: "acc_r", role: "member", source: "manual", team_role: "reviewer" });
+	for (const [account, title] of [["acc_b", "Ada's builder"], ["acc_r", "Reviewer"]] as const) {
+		w.teammates.push({ id: `tm_${account}`, account, agent: "coder", title, state: "active", bundle_major: 1, created_by: "usr_lead", created_at: "", updated_at: "", version: 1 });
+		w.intake[account] = { user_id: account, everyone: false, units: [], work_groups: [list.id] };
+	}
+	return list;
+}
+
+test("another admin, in another browser, finishes a half-made work group from collab's labels", async ({ page }) => {
+	const w = new World();
+	const list = halfMade(w);
+	await serve(page, w);
+	await page.goto(`/t/ten_a/work-groups/${list.id}`);
+	const setup = page.getByTestId("team-setup");
+	// The renamed Builder still fills its role, so only the Tester and what comes after it are missing.
+	await expect(setup).toContainText("Missing: Tester, the workflow, the charter.");
+	await setup.getByRole("button", { name: "Finish setup" }).click();
+	await expect(setup).toHaveCount(0);
+	expect(w.teammates.map((one) => one.title)).toEqual(["Ada's builder", "Reviewer", "Tester"]);
+	const tester = w.teammates[2]?.account;
+	expect(w.list(list.id)?.members.find((m) => m.user_id === tester)?.team_role).toBe("tester");
+	expect(w.list(list.id)?.workflow?.stages.map((stage) => stage.holders[0])).toEqual(["acc_b", "acc_r", tester, "usr_lead"]);
+});
+
+test("a complete work group whose teammate was renamed offers nothing to finish", async ({ page }) => {
+	const w = new World();
+	const list = halfMade(w);
+	w.people.push({ user_id: "acc_t", display_name: "Tester", agent: true });
+	list.members.push({ user_id: "acc_t", role: "member", source: "manual", team_role: "tester" });
+	list.workflow = { work_group_id: list.id, version: 1, rounds: 3, lead: "usr_lead", auto_start: true, updated_by: "usr_lead", updated_at: "", stages: [{ id: "stg_build", name: "Build", holders: ["acc_b"] }] };
+	list.charter = { text: "Done means merged.", by: "usr_lead", at: "" };
+	await serve(page, w);
+	await page.goto(`/t/ten_a/work-groups/${list.id}`);
+	await expect(page.getByRole("heading", { name: "Payments" })).toBeVisible();
+	await expect(page.getByTestId("team-setup")).toHaveCount(0);
+});
+
+test("archiving a work group pauses the teammates that work only for it, and Resume brings one back", async ({ page }) => {
+	const w = new World();
+	const list = halfMade(w);
+	list.members.find((m) => m.user_id === "usr_a")!.role = "owner";
+	// Reviewer also takes work from another work group, so it carries on.
+	w.intake.acc_r!.work_groups.push("lst_other");
+	for (const account of ["acc_b", "acc_r"]) w.automations.push({ id: `aut_${account}`, name: "intake", agent: "coder", instruction: "", state: "active", trigger: "event", event_kinds: [], principal: account, runs_per_day: 24, target: "external" });
+	await serve(page, w);
+	await page.goto(`/t/ten_a/work-groups/${list.id}`);
+	await page.getByRole("button", { name: "Work group settings" }).click();
+	await page.getByRole("button", { name: "Archive work group" }).click();
+	const dialog = page.getByRole("dialog", { name: "Archive this work group?" });
+	const windDown = dialog.getByTestId("wind-down");
+	await expect(windDown).toContainText("Ada's builder");
+	await expect(windDown).not.toContainText("Reviewer");
+	await expect(windDown.getByRole("radio", { name: /Pause them/ })).toBeChecked();
+	await dialog.getByRole("button", { name: "Archive" }).click();
+	await expect(dialog).toHaveCount(0);
+	expect(w.list(list.id)?.archived_at).toBeTruthy();
+	expect(w.teammates.find((one) => one.account === "acc_b")?.state).toBe("paused");
+	expect(w.automations.find((one) => one.principal === "acc_b")?.state).toBe("paused");
+	expect(w.teammates.find((one) => one.account === "acc_r")?.state).toBe("active");
+
+	// Restoring leaves it paused; the People tab offers Resume.
+	await page.getByRole("button", { name: "Restore" }).click();
+	await expect.poll(() => w.list(list.id)?.archived_at ?? null).toBeNull();
+	expect(w.teammates.find((one) => one.account === "acc_b")?.state).toBe("paused");
+	await page.getByRole("tab", { name: /People/ }).click();
+	await page.getByRole("button", { name: "Resume" }).click();
+	await expect.poll(() => w.teammates.find((one) => one.account === "acc_b")?.state).toBe("active");
+});
+
+test("an owner who isn't an admin sees which agents stay active when archiving", async ({ page }) => {
+	const w = new World();
+	w.role = "member";
+	const list = halfMade(w);
+	list.members.find((m) => m.user_id === "usr_a")!.role = "owner";
+	await serve(page, w);
+	await page.goto(`/t/ten_a/work-groups/${list.id}`);
+	await page.getByRole("button", { name: "Work group settings" }).click();
+	await page.getByRole("button", { name: "Archive work group" }).click();
+	const dialog = page.getByRole("dialog", { name: "Archive this work group?" });
+	await expect(dialog.getByTestId("wind-down")).toContainText("A tenant admin can pause them.");
+	await expect(dialog.getByRole("radio")).toHaveCount(0);
+	await dialog.getByRole("button", { name: "Archive" }).click();
+	await expect.poll(() => w.list(list.id)?.archived_at ?? null).toBeTruthy();
+	expect(w.teammates.every((one) => one.state === "active")).toBe(true);
+});
+
 test("a code role on an agent in t10 is warned, and a work group with no runners says its stages wait", async ({ page }) => {
 	const w = new World();
 	await serve(page, w);

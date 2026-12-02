@@ -214,7 +214,7 @@ test("a work group in one look: the board, a task's hand-off, Home's turn and wh
 	await expect(page.getByTestId("teammate-teams")).toContainText("Holds Build");
 });
 
-test("an agent that stopped without passing its task on is shown, and a nudge wakes it", async ({ page }) => {
+test("an agent that stopped without acting is shown from collab's mark, on Home too, and a nudge wakes it", async ({ page }) => {
 	const w = new World();
 	w.people.push({ user_id: "acc_build", display_name: "Builder", agent: true }, { user_id: "acc_rev", display_name: "Reviewer", agent: true });
 	const list = team(w);
@@ -231,30 +231,42 @@ test("an agent that stopped without passing its task on is shown, and a nudge wa
 	const busy = w.addItem("Card expiry", list.id);
 	w.move(busy, "usr_a", test, "started", "");
 	w.working[busy.id] = [{ user_id: "acc_rev", since: new Date().toISOString() }];
-	const at = new Date(Date.now() - 30 * 60_000).toISOString();
-	w.runs.push({ id: "fir_1", ref: `collab:work_item:${stuck.id}`, principal: "acc_build", state: "done", scheduled_for: at, finished_at: at, automation_name: "Builder intake" });
+	// Collab marked Builder stalled and told Ada, the workflow's lead; she isn't a tenant admin, so reads no runs.
+	w.role = "member";
+	w.stall(stuck, "acc_build", "usr_a");
 	await serve(page, w);
+	const runReads: string[] = [];
+	page.on("request", (request) => {
+		if (request.url().includes("/api/modules/automations/firings")) runReads.push(request.url());
+	});
 
-	// The board says which agent is working and which stopped, and lists the stopped one above the columns.
+	// Home lists it under Needs you.
+	await page.goto("/t/ten_a/");
+	await expect(page.getByTestId("home-stalled")).toContainText("Builder stopped without acting on Refund limit");
+
+	// The board says which agent is working and which stopped, and lists the stopped one above the columns, without
+	// reading any runs.
 	await page.goto(`/t/ten_a/work-groups/${list.id}`);
 	const board = page.getByRole("region", { name: "Board" });
-	await expect(board.getByRole("region", { name: "Build" })).toContainText("Stopped");
+	await expect(board.getByRole("region", { name: "Build" })).toContainText("Stopped without acting");
 	await expect(board.getByRole("region", { name: "Test" })).toContainText("Working");
 	const attention = page.getByRole("region", { name: "Needs a person" });
 	await expect(attention).toContainText("Refund limit");
-	await expect(attention).toContainText("Builder stopped without passing it on");
+	await expect(attention).toContainText("Builder stopped without acting");
 	await expect(attention).not.toContainText("Card expiry");
+	expect(runReads).toEqual([]);
 
 	// The task says so, and a nudge is a comment that mentions the agent, which wakes it.
 	await attention.getByRole("link", { name: "Refund limit" }).click();
-	await expect(page.getByRole("status").filter({ hasText: "Builder stopped without passing it on" })).toBeVisible();
+	await expect(page.getByRole("status").filter({ hasText: "Builder stopped without acting" })).toBeVisible();
 	await page.getByRole("button", { name: "Nudge Builder" }).click();
 	await page.getByLabel("What should Builder do now?").fill("Rebase on main and pass it on.");
 	await page.getByRole("button", { name: "Wake Builder" }).click();
 	await expect.poll(() => w.writes.find((write) => write.path.endsWith(`/work-items/${stuck.id}/comments`))?.body).toEqual({ body: "@Builder Rebase on main and pass it on.", mentions: ["acc_build"] });
-	await expect(page.getByText("Builder stopped without passing it on")).toHaveCount(0);
+	await expect(page.getByText("Builder stopped without acting")).toHaveCount(0);
 
 	// Its page lists what it holds now.
+	w.role = "admin";
 	await page.goto("/t/ten_a/teammates/tm_build");
 	await expect(page.getByRole("list", { name: "What it holds now" })).toContainText("Refund limit");
 });

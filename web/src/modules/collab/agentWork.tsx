@@ -14,18 +14,19 @@ import { usePeople } from "./usePeople.ts";
 export { type AgentWork, agentOn, needsPerson };
 
 /**
- * Each agent-held task's state, by task ID. A list read leaves out who's working and what's asked, so each such task is read
- * on its own, as its page does, and shares that page's cache. Its runs are read too: a tenant admin gets every one, the
- * person a teammate's notices reach gets that teammate's, and anyone else none.
+ * Each agent-held task's state, by task ID. A list read leaves out who's working, what's asked and who stalled, so each
+ * such task is read on its own, as its page does, and shares that page's cache. Only a task's own page passes `runs`, to
+ * read t10-automations' runs on it too (a tenant admin gets every one, the person a teammate's notices reach gets that
+ * teammate's): it says which run is going, so it can be stopped. Boards and lists read no runs.
  */
-export function useAgentWork(items: Item[]): Map<string, AgentWork> {
+export function useAgentWork(items: Item[], { runs: withRuns = false }: { runs?: boolean } = {}): Map<string, AgentWork> {
 	const noRunner = useNoRunner();
 	const teammates = useTeammates();
 	const paused = new Set([...teammates.values()].filter((one) => one.state === "paused").map((one) => one.account));
 	const held = items.filter((item) => agentOn(item) !== undefined);
 	const reads = useQueries({ queries: held.map((item) => ({ queryKey: ["item", item.id], queryFn: () => getItem(item.id), retry: false, refetchInterval: 20_000 })) });
 	const runs = useQueries({
-		queries: held.map((item) => ({ queryKey: ["record-runs", item.id], queryFn: () => recordRuns(workItemRef(item.id)), retry: false, refetchInterval: 30_000 })),
+		queries: (withRuns ? held : []).map((item) => ({ queryKey: ["record-runs", item.id], queryFn: () => recordRuns(workItemRef(item.id)), retry: false, refetchInterval: 30_000 })),
 	});
 	const out = new Map<string, AgentWork>();
 	held.forEach((item, i) => {
@@ -64,7 +65,7 @@ export function useAgentWorkText() {
 			case "halted":
 				return work.by === undefined ? t("{name}'s run was stopped", { name: who }) : t("{by} stopped {name}'s run", { by: name(work.by), name: who });
 			case "stopped":
-				return t("{name} stopped without passing it on", { name: who });
+				return t("{name} stopped without acting", { name: who });
 		}
 	};
 }
@@ -84,7 +85,7 @@ export function AgentWorkBadge({ work }: { work: AgentWork }) {
 		failed: t("Run failed"),
 		skipped: t("Run skipped"),
 		halted: t("Stopped"),
-		stopped: t("Stopped"),
+		stopped: t("Stopped without acting"),
 	}[work.kind];
 	return (
 		<span className={`agent-work ${needsPerson(work) ? "warn" : work.kind === "asking" ? "" : "busy"}`} title={text(work) + (work.problem ? `: ${work.problem}` : "")}>

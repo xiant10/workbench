@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkWorkflow } from "../collab/outputs.ts";
-import { defaultAgent, isComplete, missingParts, needsRepository, plans, repoName, runnerScript, type TeamPlan, TEMPLATES, templateOf, workflowOf } from "./teams.ts";
-import type { Teammate } from "./teammates.ts";
+import { defaultAgent, finishPlan, isComplete, missingParts, needsRepository, repoName, runnerScript, TEMPLATES, templateOf, workflowOf } from "./teams.ts";
 
 const holders = { builder: "acc_b", reviewer: "acc_r", tester: "acc_t" };
 
@@ -42,29 +41,33 @@ describe("work group templates", () => {
 });
 
 describe("a half-made work group", () => {
-	const plan: TeamPlan = {
-		ref: "team_1", template: "software", language: "en", name: "Payments", lead: "usr_lead", people: ["usr_p"], list: "lst_1",
-		roles: templateOf("software").roles.map((role) => ({ key: role.key, name: role.name.en, agent: "coder", external: true, instructions: role.instructions.en })),
-	};
-	const teammate = (account: string, title: string): Teammate => ({ id: `tm_${account}`, account, agent: "coder", title, state: "active", bundle_major: 1, created_by: "usr_a", created_at: "", updated_at: "", version: 1 });
-	const members = ["usr_a", "usr_lead", "usr_p", "acc_b", "acc_r", "acc_t"].map((user_id) => ({ user_id, role: "member" as const, source: "manual" as const }));
+	const member = (user_id: string, team_role?: string) => ({ user_id, role: "member" as const, source: "manual" as const, ...(team_role === undefined ? {} : { team_role }) });
+	const members = [member("usr_lead"), member("acc_b", "builder"), member("acc_r", "reviewer"), member("acc_t", "tester")];
 
-	it("lacks only what the list hasn't", () => {
-		const teammates = [teammate("acc_b", "Builder"), teammate("acc_r", "Reviewer"), teammate("acc_t", "Tester")];
-		const missing = missingParts(plan, { id: "lst_1", name: "Payments", members }, teammates);
-		expect(missing).toEqual({ roles: [], workflow: true, charter: true, people: [] });
+	it("lacks only what collab's labels say it hasn't", () => {
+		const missing = missingParts({ id: "lst_1", name: "Payments", template: "software", members }, "en");
+		expect(missing.roles).toEqual([]);
+		expect(missing).toMatchObject({ workflow: true, charter: true });
 		expect(isComplete(missing)).toBe(false);
-		// A teammate of that name off the list doesn't count.
-		const off = missingParts(plan, { id: "lst_1", name: "Payments", members: members.filter((m) => m.user_id !== "acc_t"), workflow: {} as never, charter: { text: "x", by: "u", at: "" } }, teammates);
-		expect(off.roles.map((role) => role.name)).toEqual(["Tester"]);
+		const done = missingParts({ id: "lst_1", name: "Payments", template: "software", members, workflow: {} as never, charter: { text: "x", by: "u", at: "" } }, "en");
+		expect(isComplete(done)).toBe(true);
 	});
 
-	it("plans are kept per tenant, and a broken store reads as none", () => {
-		const store = new Map<string, string>();
-		const fake = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value) };
-		expect(plans("ten_a", fake)).toEqual([]);
-		store.set("wb:team-plans:ten_a", "not json");
-		expect(plans("ten_a", fake)).toEqual([]);
+	it("knows a role by its team role, whatever its teammate is called", () => {
+		const withoutTester = members.filter((m) => m.user_id !== "acc_t");
+		expect(missingParts({ id: "lst_1", name: "Payments", template: "software", members: withoutTester }, "en").roles.map((role) => role.key)).toEqual(["tester"]);
+	});
+
+	it("lacks nothing without a template, as for a work group made before templates were kept", () => {
+		expect(isComplete(missingParts({ id: "lst_1", name: "Payments", members: [member("usr_lead")] }, "en"))).toBe(true);
+	});
+
+	it("finishes with each missing role's template defaults, on the agent that fits it", () => {
+		const choices = [{ name: "assistant" }, { name: "coder", external: true }];
+		const plan = finishPlan({ id: "lst_1", name: "Payments", template: "software", members: members.filter((m) => m.user_id !== "acc_t") }, "zh", "usr_me", choices);
+		// No workflow yet: the first owner who's a person leads, else the caller.
+		expect(plan).toMatchObject({ list: "lst_1", template: "software", lead: "usr_me", people: [] });
+		expect(plan?.roles).toEqual([{ key: "tester", name: "测试", agent: "coder", external: true, instructions: templateOf("software").roles[2]?.instructions.zh }]);
 	});
 });
 

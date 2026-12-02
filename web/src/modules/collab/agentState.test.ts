@@ -29,7 +29,7 @@ describe("what an agent holding a task is doing", () => {
 	});
 	it("isn't working once the run it was woken for has ended", () => {
 		const woken = item({ working: [{ user_id: "acc_b", since: "2026-12-01T10:01:00Z" }] });
-		expect(agentWork(woken, [run("done", "2026-12-01T10:04:00Z")], none, none)?.kind).toBe("stopped");
+		expect(agentWork(woken, [run("done", "2026-12-01T10:04:00Z")], none, none)).toBeUndefined();
 		expect(agentWork(woken, [run("done", "2026-12-01T09:00:00Z")], none, none)?.kind).toBe("working");
 	});
 	it("waits on whom it asked", () => {
@@ -40,12 +40,26 @@ describe("what an agent holding a task is doing", () => {
 	it("names its latest run's failure, not an older one's", () => {
 		const runs = [run("failed", "2026-12-01T10:05:00Z", { problem: "model unavailable" }), run("done", "2026-12-01T10:01:00Z")];
 		expect(agentWork(item(), runs, none, none)).toMatchObject({ kind: "failed", problem: "model unavailable" });
-		expect(agentWork(item(), [run("done", "2026-12-01T10:06:00Z"), ...runs], none, none)?.kind).toBe("stopped");
+		expect(agentWork(item(), [run("done", "2026-12-01T10:06:00Z"), ...runs], none, none)).toBeUndefined();
 	});
-	it("is stopped, needing a person, when nothing is going and nothing is asked", () => {
-		const work = agentWork(item(), undefined, none, none);
-		expect(work?.kind).toBe("stopped");
+	it("is stopped without acting exactly when collab marks it, with no runs read", () => {
+		const stalled = item({ stalled: [{ user_id: "acc_b", since: "2026-12-01T10:08:00Z", firing: "fir_1" }] });
+		const work = agentWork(stalled, undefined, none, none);
+		expect(work).toMatchObject({ kind: "stopped", since: "2026-12-01T10:08:00Z" });
 		expect(needsPerson(work)).toBe(true);
+		expect(agentWork(item(), undefined, none, none)).toBeUndefined();
+	});
+	it("is working again when it was woken after the mark", () => {
+		const nudged = item({
+			stalled: [{ user_id: "acc_b", since: "2026-12-01T10:08:00Z", firing: "fir_1" }],
+			working: [{ user_id: "acc_b", since: "2026-12-01T10:09:00Z" }],
+		});
+		expect(agentWork(nudged, undefined, none, none)?.kind).toBe("working");
+		const before = item({
+			stalled: [{ user_id: "acc_b", since: "2026-12-01T10:08:00Z", firing: "fir_1" }],
+			working: [{ user_id: "acc_b", since: "2026-12-01T10:01:00Z" }],
+		});
+		expect(agentWork(before, undefined, none, none)?.kind).toBe("stopped");
 	});
 	it("can't start while paused or without a runner, whatever collab says", () => {
 		const busy = item({ working: [{ user_id: "acc_b", since: "2026-12-01T10:01:00Z" }] });
