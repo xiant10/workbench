@@ -24,6 +24,8 @@ export type Item = {
 	pending_offers?: Offer[];
 	/** Agent teammates told about it lately that haven't acted since. Only a single read has it. */
 	working?: { user_id: string; since: string }[];
+	/** Agent teammates whose run ended without acting on it, until anyone acts. Only a single read has it. */
+	stalled?: { user_id: string; since: string; firing: string }[];
 	/** The latest comment that mentioned the reader, if they've done nothing on it since. Only a single read has it. */
 	mention?: { from: string; body: string; at: string };
 	/** Where its work happens elsewhere, such as the pull request an agent teammate opened. */
@@ -152,9 +154,14 @@ export type WorkGroup = {
 	id: string;
 	name: string;
 	org_unit_id?: string;
+	/** The template New work group made it from, such as software. Collab stores it and never acts on it. */
+	template?: string;
 	archived_at?: string | null;
-	/** `holds`: a plain member who agreed to hold stages of the list's workflow; owners and agents need not. */
-	members?: { user_id: string; role: WorkGroupRole; source: "manual" | "org"; holds?: boolean }[];
+	/**
+	 * `holds`: a plain member who agreed to hold stages of the work group's workflow; owners and agents need not.
+	 * `team_role`: the template's role the member fills, such as builder.
+	 */
+	members?: { user_id: string; role: WorkGroupRole; source: "manual" | "org"; holds?: boolean; team_role?: string }[];
 	/** Only on a page of lists. */
 	counts?: { open: number; unclaimed: number; members: number };
 	/** Only on a page of lists. */
@@ -235,8 +242,11 @@ export const listUnits = async () => (await request<{ units: Unit[] }>(`${base}/
 
 export const getWorkGroup = (id: string) => request<WorkGroup>(`${base}/work-groups/${id}`);
 /** A client_ref makes a retry return the list the first call made. */
-export const createWorkGroup = (name: string, clientRef?: string) => postJSON<WorkGroup>(`${base}/work-groups`, { name, ...(clientRef === undefined ? {} : { client_ref: clientRef }) });
-export const putWorkGroupMember = (id: string, user: string, role: WorkGroupRole = "member") => send<void>("PUT", `/work-groups/${id}/members/${user}`, { role });
+export const createWorkGroup = (name: string, clientRef?: string, template?: string) =>
+	postJSON<WorkGroup>(`${base}/work-groups`, { name, ...(clientRef === undefined ? {} : { client_ref: clientRef }), ...(template === undefined ? {} : { template }) });
+/** teamRole, when given, is the role the member fills on the team; left out, it stays as it is. */
+export const putWorkGroupMember = (id: string, user: string, role: WorkGroupRole = "member", teamRole?: string) =>
+	send<void>("PUT", `/work-groups/${id}/members/${user}`, { role, ...(teamRole === undefined ? {} : { team_role: teamRole }) });
 /** Rename, archive, or link a team. An empty `org_unit_id` clears the link. */
 export const updateWorkGroup = (id: string, patch: { name?: string; archived?: boolean; org_unit_id?: string }) => send<WorkGroup>("PATCH", `/work-groups/${id}`, patch);
 export const removeWorkGroupMember = (id: string, user: string) => send<void>("DELETE", `/work-groups/${id}/members/${user}`);

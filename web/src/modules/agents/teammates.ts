@@ -118,29 +118,25 @@ export const INTAKE_INSTRUCTION = [
 	"If you can't finish, send the item to your manager with work_send and a note saying why.",
 ].join("\n");
 
-/** Event kinds collab renamed, old to new: collab sends both until remove-list-aliases, and an intake swaps to the new one. */
-export const RENAMED_EVENTS: Record<string, string> = { "list.item_added": "work_group.item_added" };
-
 /**
- * What an intake automation made before questions, or before lists were work groups, lacks, so the teammate's page
- * offers to bring it up to date: events to add, old event kinds to rename, and the instruction.
+ * What an intake automation made before questions lacks, so the teammate's page offers to bring it up to date: events
+ * to add, and the instruction.
  */
-export function intakeOutdated(a: IntakeAutomation, external: boolean): { events: string[]; renamed: string[]; instruction: boolean } {
+export function intakeOutdated(a: IntakeAutomation, external: boolean): { events: string[]; instruction: boolean } {
 	const want = external ? EXTERNAL_INTAKE_EVENTS : INTAKE_EVENTS;
 	const missing = ["work.asked", "work.answered"].filter((kind) => want.includes(kind) && !a.event_kinds.includes(kind));
-	const renamed = a.event_kinds.filter((kind) => kind in RENAMED_EVENTS);
-	return { events: missing, renamed, instruction: !a.instruction.includes("work_brief") };
+	return { events: missing, instruction: !a.instruction.includes("work_brief") };
 }
 
 /** Whether intakeOutdated found anything to change. */
 export const needsUpdate = (a: IntakeAutomation, external: boolean) => {
 	const outdated = intakeOutdated(a, external);
-	return outdated.events.length > 0 || outdated.renamed.length > 0 || outdated.instruction;
+	return outdated.events.length > 0 || outdated.instruction;
 };
 
-/** An outdated intake's event kinds brought up to date: old names renamed, without doubles, and missing ones added. */
+/** An outdated intake's event kinds brought up to date: the missing ones added, without doubles. */
 export function updatedEvents(kinds: string[], add: string[]): string[] {
-	return [...new Set([...kinds.map((kind) => RENAMED_EVENTS[kind] ?? kind), ...add])];
+	return [...new Set([...kinds, ...add])];
 }
 
 /**
@@ -256,7 +252,7 @@ export async function finishTeammate(t: Teammate, options: { everyone: boolean; 
 	if (parts.automation !== undefined && needsUpdate(parts.automation, options.external === true)) {
 		const outdated = intakeOutdated(parts.automation, options.external === true);
 		await updateIntakeAutomation(parts.automation.id, {
-			...(outdated.events.length > 0 || outdated.renamed.length > 0 ? { event_kinds: updatedEvents(parts.automation.event_kinds, outdated.events) } : {}),
+			...(outdated.events.length > 0 ? { event_kinds: updatedEvents(parts.automation.event_kinds, outdated.events) } : {}),
 			...(outdated.instruction ? { instruction: INTAKE_INSTRUCTION } : {}),
 		});
 	}

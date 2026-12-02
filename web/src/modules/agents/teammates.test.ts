@@ -10,9 +10,8 @@ const automation = (event_kinds: string[], instruction: string): IntakeAutomatio
 	id: "aut_1", name: "Builder intake", agent: "assistant", instruction, state: "active", trigger: "event", event_kinds, principal: "acc_1", runs_per_day: 24,
 });
 
-// An intake from before questions and before lists were work groups.
-const before = ["work.offered", "work.assigned", "work.accepted", "work.declined", "work.commented", "list.item_added"];
-const renamed = ["work.offered", "work.assigned", "work.accepted", "work.declined", "work.commented", "work_group.item_added"];
+// An intake from before questions.
+const before = ["work.offered", "work.assigned", "work.accepted", "work.declined", "work.commented", "work_group.item_added"];
 const oldInstruction = "Read the item with work_get, and its comments with work_search.";
 
 type Call = { method: string; path: string; body?: unknown };
@@ -52,10 +51,10 @@ describe("intake events and instruction", () => {
 
 describe("an intake made before questions", () => {
 	it("needs both updates, and none once made now", () => {
-		expect(intakeOutdated(automation(before, oldInstruction), false)).toEqual({ events: ["work.asked", "work.answered"], renamed: ["list.item_added"], instruction: true });
+		expect(intakeOutdated(automation(before, oldInstruction), false)).toEqual({ events: ["work.asked", "work.answered"], instruction: true });
 		expect(needsUpdate(automation(INTAKE_EVENTS, INTAKE_INSTRUCTION), false)).toBe(false);
 		expect(needsUpdate(automation(EXTERNAL_INTAKE_EVENTS, INTAKE_INSTRUCTION), true)).toBe(false);
-		expect(intakeOutdated(automation([...renamed, "work.asked", "work.answered"], oldInstruction), false)).toEqual({ events: [], renamed: [], instruction: true });
+		expect(intakeOutdated(automation([...before, "work.asked", "work.answered"], oldInstruction), false)).toEqual({ events: [], instruction: true });
 	});
 
 	it("finishing patches its events and instruction, keeping the automation", async () => {
@@ -63,21 +62,8 @@ describe("an intake made before questions", () => {
 		await finishTeammate(teammate, { everyone: false, notify: "" });
 		const writes = calls.filter((c) => c.method !== "GET");
 		expect(writes).toEqual([
-			{ method: "PATCH", path: "/api/modules/automations/admin/automations/aut_1", body: { event_kinds: [...renamed, "work.asked", "work.answered"], instruction: INTAKE_INSTRUCTION } },
+			{ method: "PATCH", path: "/api/modules/automations/admin/automations/aut_1", body: { event_kinds: [...before, "work.asked", "work.answered"], instruction: INTAKE_INSTRUCTION } },
 		]);
-	});
-
-	it("an intake that names list.item_added is out of date, and finishing swaps in work_group.item_added", async () => {
-		const old = [...INTAKE_EVENTS.filter((kind) => kind !== "work_group.item_added"), "list.item_added"];
-		expect(needsUpdate(automation(old, INTAKE_INSTRUCTION), false)).toBe(true);
-		const calls = serve(automation(old, INTAKE_INSTRUCTION));
-		await finishTeammate(teammate, { everyone: false, notify: "" });
-		const writes = calls.filter((c) => c.method !== "GET");
-		expect(writes).toHaveLength(1);
-		const kinds = (writes[0]?.body as { event_kinds: string[] }).event_kinds;
-		expect(kinds).toContain("work_group.item_added");
-		expect(kinds).not.toContain("list.item_added");
-		expect(kinds).toHaveLength(8);
 	});
 
 	it("finishing a new teammate posts the eight events and the instruction", async () => {

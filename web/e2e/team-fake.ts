@@ -11,7 +11,7 @@ type Output = { type: string; title?: string; enum?: unknown[] };
 type Outputs = { properties: Record<string, Output>; order: string[]; required: string[] };
 type Stage = { id: string; name: string; holders: string[]; holder?: string; on_changes?: string; guide?: string; skip_when?: string; outputs?: Outputs };
 type Workflow = { work_group_id: string; version: number; stages: Stage[]; rounds: number; lead: string; auto_start: boolean; updated_by: string; updated_at: string };
-type List = { id: string; name: string; ref?: string; created_by: string; members: { user_id: string; role: string; source: string; holds?: boolean }[]; workflow?: Workflow; charter?: { text: string; by: string; at: string } };
+type List = { id: string; name: string; ref?: string; template?: string; archived_at?: string | null; created_by: string; members: { user_id: string; role: string; source: string; holds?: boolean; team_role?: string }[]; workflow?: Workflow; charter?: { text: string; by: string; at: string } };
 type Item = { id: string; title: string; work_group_id?: string; owners: string[]; collaborators: string[]; stage?: string; rounds: number; status: string; version: number; links: { id: string; url: string; title: string; kind: string }[] };
 type Handoff = { id: string; item: string; from_stage?: string; to_stage?: string; result: string; round: number; by: string; to?: string; note: string; output: Record<string, unknown>; at: string };
 type Question = { id: string; item_id: string; asker: string; to: string; first_to: string; question: string; answer?: string; answered_by?: string; state: string; asked_at: string; answered_at?: string };
@@ -42,6 +42,8 @@ export class World {
 	runners: Record<string, number> = {};
 	/** Agents woken about an item that haven't acted since, by item ID, as collab's single read says. */
 	working: Record<string, { user_id: string; since: string }[]> = {};
+	/** Collab's stall marks, by item ID: agents whose run ended without acting, and whom collab told. Any event clears them. */
+	stalled: Record<string, { user_id: string; since: string; firing: string; notified: string }[]> = {};
 	/** t10-automations' runs on records, as an admin reads them by ref. */
 	runs: { id: string; ref: string; principal: string; state: string; scheduled_for: string; finished_at: string | null; problem?: string; stopped_by?: string; automation_name: string }[] = [];
 	/** Runner keys made, by automation ID. */
@@ -73,6 +75,13 @@ export class World {
 
 	event(item: string, actor: string, kind: string, detail: Record<string, unknown>) {
 		this.events.push({ id: id("evt"), item_id: item, actor_user_id: actor, kind, detail, at: now() });
+		if (kind !== "work.agent_stalled") delete this.stalled[item];
+	}
+
+	/** Marks an agent stalled on an item as collab does on a done run that didn't act, telling notified. */
+	stall(item: Item, agent: string, notified: string) {
+		this.event(item.id, "system:sweep", "work.agent_stalled", { user_id: agent, firing: "fir_1" });
+		this.stalled[item.id] = [{ user_id: agent, since: now(), firing: "fir_1", notified }];
 	}
 
 	/** Moves an item as collab does, keeping a hand-off. */
@@ -119,6 +128,7 @@ export class World {
 			can: { edit: true, cancel: owner, claim: false, send: owner, delete: owner, manage_people: owner },
 			pending_offers: [],
 			working: this.working[item.id] ?? [],
+			stalled: (this.stalled[item.id] ?? []).map(({ user_id, since, firing }) => ({ user_id, since, firing })),
 			moves: [],
 			type: "collab.task",
 			fields: {},
@@ -209,7 +219,12 @@ function handle(route: Route, w: World) {
 	const teammate = /^\/api\/modules\/agents\/admin\/teammates\/([^/]+)$/.exec(path);
 	if (teammate !== null) {
 		const t = w.teammates.find((each) => each.id === teammate[1]);
-		return t === undefined ? error(404, "not_found") : json({ teammate: t, config: { version: 1, content: {} }, models: [], keep_tools: [] });
+		if (t === undefined) return error(404, "not_found");
+		if (method === "PATCH") {
+			Object.assign(t, body);
+			return json(t);
+		}
+		return json({ teammate: t, config: { version: 1, content: {} }, models: [], keep_tools: [] });
 	}
 	if (path === "/api/modules/agents/approvals") return json({ approvals: [] });
 
@@ -254,8 +269,7 @@ function handle(route: Route, w: World) {
 	if (path === `${c}/people`) return json({ people: w.people.map((p) => ({ ...p, org_unit_id: "" })) });
 	if (path === `${c}/units`) return json({ units: [] });
 	if (path.startsWith(`${c}/offers`)) return json({ offers: [] });
-	// Workbench uses only the new names: collab still reads the old ones until remove-list-aliases, but a call here that
-	// sends one is a rename this change missed.
+	// Collab no longer takes the old names, so a call here that sends one is a rename Workbench missed.
 	const old = /\/lists?(\/|$)|intake-lists/.test(path) || url.searchParams.has("list") || url.searchParams.get("view") === "list" ||
 		(body !== undefined && body !== null && ["list_id", "lists"].some((key) => key in body));
 	if (path.startsWith(c) && old) return error(400, "old_name");
@@ -272,6 +286,7 @@ function handle(route: Route, w: World) {
 			if (again !== undefined) return json(again, 201);
 			const list = w.addList(body?.name);
 			list.ref = body?.client_ref;
+			if (body?.template !== undefined) list.template = body.template;
 			return json(list, 201);
 		}
 		return json({ work_groups: w.lists.filter((l) => l.members.some((m) => m.user_id === me)).map((l) => ({ ...l, has_workflow: l.workflow !== undefined, counts: { open: w.items.filter((i) => i.work_group_id === l.id && i.status !== "done").length, unclaimed: 0, members: l.members.length } })) });
@@ -285,8 +300,10 @@ function handle(route: Route, w: World) {
 		const member = /^\/members\/(.+)$/.exec(rest);
 		if (member !== null) {
 			if (!owner) return error(403, "forbidden");
+			const was = l.members.find((m) => m.user_id === member[1]);
 			l.members = l.members.filter((m) => m.user_id !== member[1]);
-			if (method === "PUT") l.members.push({ user_id: member[1] as string, role: body?.role ?? "member", source: "manual" });
+			const teamRole = body?.team_role ?? was?.team_role;
+			if (method === "PUT") l.members.push({ user_id: member[1] as string, role: body?.role ?? "member", source: "manual", ...(teamRole === undefined || teamRole === "" ? {} : { team_role: teamRole }) });
 			return route.fulfill({ status: 204 });
 		}
 		if (rest === "/workflow" && method === "PUT") {
@@ -309,6 +326,12 @@ function handle(route: Route, w: World) {
 			l.charter = { text: body?.text, by: me, at: now() };
 			return json(l.charter);
 		}
+		if (rest === "" && method === "PATCH") {
+			if (!owner) return error(403, "forbidden");
+			if (body?.archived !== undefined) l.archived_at = body.archived ? now() : null;
+			if (body?.name !== undefined) l.name = body.name;
+			return json(l);
+		}
 		if (rest === "") return l.members.some((m) => m.user_id === me) ? json(l) : error(404, "not_found");
 	}
 	if (path === `${c}/work-items`) {
@@ -321,7 +344,7 @@ function handle(route: Route, w: World) {
 		const view = url.searchParams.get("view");
 		const listId = url.searchParams.get("work_group");
 		const items = w.items.filter((i) =>
-			view === "asked" ? w.questions.some((q) => q.item_id === i.id && q.to === me && q.state === "open") : view === "work_group" ? i.work_group_id === listId : view === "owned" ? i.owners.includes(me) : true,
+			view === "asked" ? w.questions.some((q) => q.item_id === i.id && q.to === me && q.state === "open") : view === "stalled" ? (w.stalled[i.id] ?? []).some((mark) => mark.notified === me) : view === "work_group" ? i.work_group_id === listId : view === "owned" ? i.owners.includes(me) : true,
 		);
 		return json({ items: items.map((i) => w.itemView(i)), next_cursor: "" });
 	}
@@ -335,6 +358,7 @@ function handle(route: Route, w: World) {
 		if (rest === "/comments" && method === "POST") {
 			// A comment wakes the agents it mentions.
 			for (const user of (body?.mentions ?? []) as string[]) if (user.startsWith("acc_")) w.working[i.id] = [{ user_id: user, since: now() }];
+			w.event(i.id, me, "comment.added", {});
 			return json({ id: id("cmt"), author_id: me, body: body?.body, created_at: now() }, 201);
 		}
 		if (rest === "/comments") return json({ comments: [], next_cursor: "" });

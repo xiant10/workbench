@@ -10,8 +10,8 @@ import { type Stage, type WorkGroup } from "../collab/api.ts";
 import { PersonPicker } from "../collab/PersonPicker.tsx";
 import { FlowDiagram, flowOf } from "../collab/WorkflowFlow.tsx";
 import { getAgentSettings } from "./api.ts";
-import { connectedRunners, listTeammates, type Teammate } from "./teammates.ts";
-import { defaultAgent, isComplete, makeRunnerKeys, makeTeam, missingParts, needsRepository, planFor, type RolePlan, runnerScript, TEMPLATES, type TeamPlan, type TemplateId, templateOf, workflowOf } from "./teams.ts";
+import { connectedRunners, type Teammate } from "./teammates.ts";
+import { defaultAgent, finishPlan, isComplete, makeRunnerKeys, makeTeam, missingParts, needsRepository, type RolePlan, runnerScript, TEMPLATES, type TeamPlan, type TemplateId, templateOf, workflowOf } from "./teams.ts";
 import "./teams.css";
 
 const ref = () => `team_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -41,6 +41,8 @@ export function NewTeamDialog({ list, onClose }: { list?: WorkGroup; onClose(): 
 	const [roles, setRoles] = useState<RolePlan[]>(() => rolesFor("software"));
 	const [step, setStep] = useState<Step>("team");
 	const [progress, setProgress] = useState("");
+	// The work group once it's made, so a failure later on links to it to finish.
+	const [madeList, setMadeList] = useState<string | undefined>(list?.id);
 	const [made, setMade] = useState<{ list: WorkGroup; teammates: Record<string, Teammate> } | undefined>(undefined);
 	const chosen = template === undefined ? undefined : templateOf(template);
 	const roleOf = (key: string) => chosen?.roles.find((each) => each.key === key);
@@ -62,7 +64,7 @@ export function NewTeamDialog({ list, onClose }: { list?: WorkGroup; onClose(): 
 	const create = useMutation({
 		mutationFn: () => {
 			const plan: TeamPlan = { ref: ref(), template, language, name: name.trim(), lead, people, roles: planned, ...(list === undefined ? {} : { list: list.id }) };
-			return makeTeam(tenant, plan, setProgress);
+			return makeTeam(tenant, plan, setProgress, setMadeList);
 		},
 		onSuccess: (team) => {
 			void client.invalidateQueries({ queryKey: ["teammates"] });
@@ -78,7 +80,7 @@ export function NewTeamDialog({ list, onClose }: { list?: WorkGroup; onClose(): 
 	const teamReady = name.trim() !== "" && lead !== "";
 	const teammatesReady = planned.every((role) => role.name.trim() !== "" && role.agent !== "");
 	const ready = teamReady && teammatesReady && !create.isPending;
-	const failedList = create.isError ? (list?.id ?? planIn(tenant, name)) : undefined;
+	const failedList = create.isError ? madeList : undefined;
 	const at = steps.indexOf(step);
 	const next = steps[at + 1];
 	const back = steps[at - 1];
@@ -411,36 +413,33 @@ function ConnectRunners({ team, teammates, onDone }: { team: WorkGroup; teammate
 
 const STEPS: Record<string, string> = { list: "the work group", people: "its people", role: "a teammate", workflow: "the workflow", charter: "the charter" };
 
-/** The work group an unfinished plan of this name made, if any. */
-function planIn(tenant: string, name: string): string | undefined {
-	try {
-		const all = JSON.parse(localStorage.getItem(`wb:team-plans:${tenant}`) ?? "[]") as TeamPlan[];
-		return all.findLast((plan) => plan.name === name.trim())?.list;
-	} catch {
-		return undefined;
-	}
-}
-
 /**
- * On a team's work group, for a tenant admin: what a New work group that failed part way didn't make, with Finish setup, which makes only
- * those. With no plan in this browser, an admin sets the work group up as a team from a template, which also makes only what's missing.
+ * On a work group made from a template, for a tenant admin: what New work group didn't make, read from collab's labels
+ * (the work group's template and its members' team roles), with Finish setup, which makes only those, each missing role
+ * with its template's defaults. Any admin, in any browser, sees the same. A work group with no template and no workflow
+ * offers to set it up from one, which also makes only what's missing.
  */
 export function TeamSetup({ list, onDone }: { list: WorkGroup; onDone(): void }) {
-	const { t } = useI18n();
-	const { tenant, isAdmin } = useWorkspace();
+	const { t, language } = useI18n();
+	const { tenant, isAdmin, me } = useWorkspace();
 	const client = useQueryClient();
 	const [choosing, setChoosing] = useState(false);
-	const plan = isAdmin ? planFor(tenant, list.id) : undefined;
-	const teammates = useQuery({ queryKey: ["teammates"], queryFn: listTeammates, enabled: plan !== undefined });
+	const settings = useQuery({ queryKey: ["agent-settings"], queryFn: getAgentSettings, enabled: isAdmin && list.template !== undefined });
+	const choices = (settings.data?.agents ?? []).filter((agent) => agent.enabled && agent.teammates !== false);
+	const missing = missingParts(list, language);
 	const finish = useMutation({
-		mutationFn: () => makeTeam(tenant, plan as TeamPlan),
+		mutationFn: () => {
+			const plan = finishPlan(list, language, me.user_id, choices);
+			if (plan === undefined) throw new Error("no template");
+			return makeTeam(tenant, plan);
+		},
 		onSuccess: () => {
 			void client.invalidateQueries({ queryKey: ["teammates"] });
 			onDone();
 		},
 	});
 	if (!isAdmin) return null;
-	if (plan === undefined) {
+	if (list.template === undefined || list.template === "") {
 		if (list.workflow !== undefined) return null;
 		return (
 			<p className="quiet">
@@ -451,20 +450,13 @@ export function TeamSetup({ list, onDone }: { list: WorkGroup; onDone(): void })
 			</p>
 		);
 	}
-	if (teammates.data === undefined) return null;
-	const missing = missingParts(plan, list, teammates.data);
 	if (isComplete(missing) && !finish.isPending) return null;
-	const parts = [
-		...missing.people.map(() => t("people")).slice(0, 1),
-		...missing.roles.map((role) => role.name),
-		...(missing.workflow ? [t("the workflow")] : []),
-		...(missing.charter ? [t("the charter")] : []),
-	];
+	const parts = [...missing.roles.map((role) => role.name[language]), ...(missing.workflow ? [t("the workflow")] : []), ...(missing.charter ? [t("the charter")] : [])];
 	return (
 		<div className="card warn" role="status" data-testid="team-setup">
 			<p>{t("This work group's setup didn't finish. Missing: {parts}.", { parts: parts.join(", ") })}</p>
 			{finish.isError && <p className="error">{t("Finishing failed again. Try once more, or check the teammates under Agents.")}</p>}
-			<button type="button" className="primary small" disabled={finish.isPending} onClick={() => finish.mutate()}>
+			<button type="button" className="primary small" disabled={finish.isPending || (missing.roles.length > 0 && !settings.isSuccess)} onClick={() => finish.mutate()}>
 				{t("Finish setup")}
 			</button>
 		</div>

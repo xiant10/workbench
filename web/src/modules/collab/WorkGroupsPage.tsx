@@ -9,6 +9,8 @@ import { Avatar, Dialog, Empty, Skeleton, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
 import { advanceItem, claimItem, createItem, createWorkGroup, getWorkGroup, type Item, itemsPage, type WorkGroupRole, workGroupsPage, listUnits, putAtStage, putWorkGroupMember, removeWorkGroupMember, type WorkGroup, updateWorkGroup } from "./api.ts";
 import { NewTeamDialog, TeamSetup } from "../agents/Teams.tsx";
+import { setTeammatePaused, type Teammate } from "../agents/teammates.ts";
+import { ArchiveWorkGroupDialog } from "../agents/WindDown.tsx";
 import { WorkGroupCharter } from "./Charter.tsx";
 import { PersonPicker } from "./PersonPicker.tsx";
 import { isClosed, ItemRow } from "./TasksPage.tsx";
@@ -103,13 +105,14 @@ export function WorkGroupPage() {
 	const { id = "" } = useParams();
 	const { t, describe } = useI18n();
 	const { toast, confirm } = useFeedback();
-	const { path, me } = useWorkspace();
+	const { path, me, isAdmin } = useWorkspace();
 	const client = useQueryClient();
 	const navigate = useNavigate();
 	const { name: nameOf, unit } = usePeople();
 	const [title, setTitle] = useState("");
 	const [showDone, setShowDone] = useState(false);
 	const [editing, setEditing] = useState(false);
+	const [archiving, setArchiving] = useState(false);
 	const [params, setParams] = useSearchParams();
 	const noRunner = useNoRunner();
 	const runners = useRunners();
@@ -191,10 +194,13 @@ export function WorkGroupPage() {
 	const askLeave = async () => {
 		if (await confirm({ title: t("Leave this work group?"), body: t("You keep tasks you own or collaborate on. An owner can add you back."), action: t("Leave") })) leave.mutate();
 	};
-	const askArchive = async () => {
-		const body = t("Nobody can add to it, and it moves to archived work groups. You can restore it.");
-		if (await confirm({ title: t("Archive this work group?"), body: workflow === undefined ? body : `${body} ${t("Tasks on its workflow keep moving to their holders.")}`, action: t("Archive") })) archive.mutate(true);
-	};
+	// Archiving asks what becomes of the agent teammates that work only for this work group.
+	const askArchive = () => setArchiving(true);
+	const resume = useMutation({
+		mutationFn: (account: string) => setTeammatePaused(teammates.get(account) as Teammate, false),
+		onSuccess: () => void client.invalidateQueries({ queryKey: ["teammates"] }),
+		onError: failed,
+	});
 	const row = (item: Item) => (
 		<ItemRow key={item.id} item={item} editable onList>
 			{item.owners.length === 0 ? (
@@ -392,6 +398,11 @@ export function WorkGroupPage() {
 												</span>
 												<MemberFacts user={member.user_id} workflow={workflow} runners={runners} teammates={teammates} />
 												{member.source === "org" && <span className="quiet">{t("From a linked unit")}</span>}
+												{isAdmin && teammates.get(member.user_id)?.state === "paused" && (
+													<button type="button" className="ghost small" disabled={resume.isPending} onClick={() => resume.mutate(member.user_id)}>
+														{t("Resume")}
+													</button>
+												)}
 												{isOwner && !lastOwner ? (
 													<select className="compact" value={member.role} aria-label={t("Role of {name}", { name: who })} disabled={setRole.isPending} onChange={(event) => void askRole(member.user_id, event.target.value as WorkGroupRole)}>
 														<option value="owner">{t("Owner")}</option>
@@ -422,7 +433,8 @@ export function WorkGroupPage() {
 					)}
 				</section>
 			)}
-			{editing && list.data !== undefined && <WorkGroupSettings list={list.data} onArchive={() => { setEditing(false); void askArchive(); }} onClose={() => setEditing(false)} onSaved={refresh} />}
+			{editing && list.data !== undefined && <WorkGroupSettings list={list.data} onArchive={() => { setEditing(false); askArchive(); }} onClose={() => setEditing(false)} onSaved={refresh} />}
+			{archiving && list.data !== undefined && <ArchiveWorkGroupDialog list={list.data} onArchive={() => archive.mutateAsync(true)} onClose={() => setArchiving(false)} />}
 		</div>
 	);
 }

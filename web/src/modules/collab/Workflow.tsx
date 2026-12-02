@@ -145,7 +145,7 @@ export function TaskWorkflow({ item }: { item: Item }) {
 	const noRunner = useNoRunner();
 	const put = useMutation({ mutationFn: (stage?: string) => putAtStage(item.id, stage), onSuccess: done, onError: failed });
 	// TaskStatus says an agent told about the task is working on it, and RunnerWaiting that its runner isn't connected.
-	const work = useAgentWork([item]).get(item.id);
+	const work = useAgentWork([item], { runs: true }).get(item.id);
 	// A run someone here can stop shows anyway, with its Stop.
 	const showWork = work !== undefined && work.kind !== "no_runner" && !(work.kind === "working" && work.run === undefined && (item.working ?? []).some((entry) => entry.user_id === work.agent));
 	if (place === undefined) return null;

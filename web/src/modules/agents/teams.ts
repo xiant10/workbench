@@ -162,7 +162,7 @@ export const templateOf = (id: TemplateId) => TEMPLATES.find((each) => each.id =
 
 /** A role as the admin set it in the form: its teammate's name, the platform agent it's built on, and its instructions. */
 export type RolePlan = { key: RoleKey; name: string; agent: string; external: boolean; instructions: string };
-/** Everything New work group makes, kept in the browser until the last step succeeds, so a failed step can be finished. */
+/** Everything New work group makes. `list` is the work group once it's made, so a retry finishes it. */
 export type TeamPlan = { ref: string; template: TemplateId; language: Language; name: string; lead: string; people: string[]; roles: RolePlan[]; list?: string };
 
 /** The stages a template's workflow saves, with each role's holder. */
@@ -192,63 +192,65 @@ function outputsOf(outputs: TemplateOutput[], language: Language): StageOutputs 
 	};
 }
 
-/** What a team still lacks: its roles' teammates on the work group, its workflow, its charter. */
-export type Missing = { roles: RolePlan[]; workflow: boolean; charter: boolean; people: string[] };
+/** What a team still lacks: the template's roles no member fills, its workflow, its charter. */
+export type Missing = { roles: TemplateRole[]; workflow: boolean; charter: boolean };
 
-/** Compares a plan with the work group as it is, as a teammate's page does with its parts: a role whose name no agent on the work group has, a workflow the work group hasn't, a charter it hasn't. */
-export function missingParts(plan: TeamPlan, list: WorkGroup, teammates: Teammate[]): Missing {
-	const template = templateOf(plan.template);
-	const onList = new Set((list.members ?? []).map((member) => member.user_id));
-	const named = new Set(teammates.filter((one) => one.state !== "removed" && onList.has(one.account)).map((one) => one.title));
+const isTemplate = (id: string | undefined): id is TemplateId => TEMPLATES.some((each) => each.id === id);
+
+/**
+ * Compares a work group with the template it was made from, by what collab keeps: its `template`, and each member's
+ * `team_role`. So any admin, in any browser, sees the same, and a renamed teammate still fills its role. A work group
+ * with no template (or one made before templates were recorded) lacks nothing.
+ */
+export function missingParts(list: WorkGroup, language: Language): Missing {
+	if (!isTemplate(list.template)) return { roles: [], workflow: false, charter: false };
+	const template = templateOf(list.template);
+	const filled = new Set((list.members ?? []).flatMap((member) => (member.team_role === undefined || member.team_role === "" ? [] : [member.team_role])));
 	return {
-		roles: plan.roles.filter((role) => !named.has(role.name)),
+		roles: template.roles.filter((role) => !filled.has(role.key)),
 		workflow: template.stages.length > 0 && list.workflow === undefined,
-		charter: template.charter[plan.language] !== "" && list.charter === undefined,
-		people: [plan.lead, ...plan.people].filter((user) => !onList.has(user)),
+		charter: template.charter[language] !== "" && list.charter === undefined,
 	};
 }
 
-export const isComplete = (missing: Missing) => missing.roles.length === 0 && !missing.workflow && !missing.charter && missing.people.length === 0;
+export const isComplete = (missing: Missing) => missing.roles.length === 0 && !missing.workflow && !missing.charter;
 
-const PLANS = "wb:team-plans";
-type Store = Pick<Storage, "getItem" | "setItem">;
-const storage = (): Store | undefined => (typeof localStorage === "undefined" ? undefined : localStorage);
-
-/** The tenant's unfinished team plans, in this browser. */
-export function plans(tenant: string, store = storage()): TeamPlan[] {
-	try {
-		return (JSON.parse(store?.getItem(`${PLANS}:${tenant}`) ?? "[]") as TeamPlan[]).filter((plan) => typeof plan.ref === "string");
-	} catch {
-		return [];
-	}
-}
-
-export const planFor = (tenant: string, list: string, store = storage()) => plans(tenant, store).find((plan) => plan.list === list);
-
-function keep(tenant: string, plan: TeamPlan, store = storage()) {
-	store?.setItem(`${PLANS}:${tenant}`, JSON.stringify([...plans(tenant, store).filter((each) => each.ref !== plan.ref), plan]));
-}
-
-function drop(tenant: string, plan: TeamPlan, store = storage()) {
-	store?.setItem(`${PLANS}:${tenant}`, JSON.stringify(plans(tenant, store).filter((each) => each.ref !== plan.ref)));
+/** The plan that finishes a work group: its missing roles with their template's defaults, on the agent that fits each. `lead` is the caller, if no one else can be. */
+export function finishPlan(list: WorkGroup, language: Language, lead: string, choices: AgentChoice[]): TeamPlan | undefined {
+	if (!isTemplate(list.template)) return undefined;
+	const missing = missingParts(list, language);
+	return {
+		ref: "",
+		template: list.template,
+		language,
+		name: list.name,
+		// The workflow's lead, or, before it was saved, the work group's first owner who's a person: who made the team.
+		lead: list.workflow?.lead ?? list.members?.find((member) => member.role === "owner" && !member.user_id.startsWith("acc_"))?.user_id ?? lead,
+		people: [],
+		list: list.id,
+		roles: missing.roles.map((role) => {
+			const agent = choices.find((choice) => choice.name === defaultAgent(choices, role));
+			return { key: role.key, name: role.name[language], agent: agent?.name ?? "", external: agent?.external === true, instructions: role.instructions[language] };
+		}),
+	};
 }
 
 /**
- * Makes a team, or finishes one, in the design's order: the work group (its client_ref makes a retry return the same work group), the
- * lead and people, each role's teammate with the work group as who may send it work, the workflow, the charter. Each step makes
- * only what's missing, so running it again on a complete team changes nothing. The plan stays in this browser until the
- * last step succeeds.
+ * Makes a team, or finishes one, in the design's order: the work group (with its template, and a client_ref so a retry
+ * returns the same one), the lead and people, each role's teammate with the work group as who may send it work and its
+ * `team_role` on the work group, the workflow, the charter. Each step makes only what's missing, so running it again on a
+ * complete team changes nothing. onList hears the work group's ID as soon as it's made.
  */
-export async function makeTeam(tenant: string, plan: TeamPlan, onStep: (step: string) => void = () => {}): Promise<{ list: WorkGroup; teammates: Record<string, Teammate> }> {
-	keep(tenant, plan);
+export async function makeTeam(
+	tenant: string,
+	plan: TeamPlan,
+	onStep: (step: string) => void = () => {},
+	onList: (id: string) => void = () => {},
+): Promise<{ list: WorkGroup; teammates: Record<string, Teammate> }> {
 	const template = templateOf(plan.template);
 	onStep("list");
-	if (plan.list === undefined) {
-		const made = await createWorkGroup(plan.name, plan.ref);
-		plan = { ...plan, list: made.id };
-		keep(tenant, plan);
-	}
-	const id = plan.list as string;
+	const id = plan.list ?? (await createWorkGroup(plan.name, plan.ref, plan.template)).id;
+	onList(id);
 	let list = await getWorkGroup(id);
 	onStep("people");
 	const roles = new Map((list.members ?? []).map((member) => [member.user_id, member.role]));
@@ -260,15 +262,15 @@ export async function makeTeam(tenant: string, plan: TeamPlan, onStep: (step: st
 	const teammates = await listTeammates();
 	for (const role of plan.roles) {
 		onStep(`role:${role.key}`);
-		const onList = new Set((list.members ?? []).map((member) => member.user_id));
-		let teammate = teammates.find((one) => one.state !== "removed" && one.title === role.name && onList.has(one.account));
+		const filling = (list.members ?? []).find((member) => member.team_role === role.key);
+		let teammate = filling === undefined ? undefined : teammates.find((one) => one.state !== "removed" && one.account === filling.user_id);
 		if (teammate === undefined) {
 			teammate = await createTeammate({ tenant, agent: role.agent, title: role.name, manager: plan.lead, unit: "", instructions: role.instructions, everyone: false, external: role.external });
 			teammates.push(teammate);
 		} else {
 			await finishTeammate(teammate, { everyone: false, notify: plan.lead, external: role.external });
 		}
-		if (!onList.has(teammate.account)) await putWorkGroupMember(id, teammate.account, "member");
+		if (filling?.user_id !== teammate.account) await putWorkGroupMember(id, teammate.account, "member", role.key);
 		const intake = await getIntake(teammate.account);
 		if (!intake.everyone && !intake.work_groups.includes(id)) await putIntake({ ...intake, user_id: teammate.account, work_groups: [...intake.work_groups, id] });
 		holders[role.key] = teammate.account;
@@ -277,6 +279,8 @@ export async function makeTeam(tenant: string, plan: TeamPlan, onStep: (step: st
 	}
 	if (template.stages.length > 0 && list.workflow === undefined) {
 		onStep("workflow");
+		// Roles made by an earlier attempt hold their stages too.
+		for (const member of list.members ?? []) if (member.team_role !== undefined && holders[member.team_role] === undefined) holders[member.team_role] = member.user_id;
 		await setWorkflow(id, workflowOf(template, plan.language, holders, plan.lead));
 	}
 	const charter = template.charter[plan.language];
@@ -284,7 +288,6 @@ export async function makeTeam(tenant: string, plan: TeamPlan, onStep: (step: st
 		onStep("charter");
 		await setCharter(id, charter);
 	}
-	drop(tenant, plan);
 	return { list: await getWorkGroup(id), teammates: made };
 }
 
