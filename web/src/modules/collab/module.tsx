@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { CheckSquare, Inbox, ListTodo, ShieldCheck } from "lucide-react";
+import { CheckSquare, Inbox, ShieldCheck, UsersRound } from "lucide-react";
+import { Navigate, useLocation } from "react-router-dom";
 import type { WorkbenchModule } from "../types.ts";
 import { AdminPage } from "./AdminPage.tsx";
 import { itemsPage } from "./api.ts";
@@ -18,6 +19,12 @@ function PersonName({ id }: { id: string }) {
 	return <>{usePeople().name(id)}</>;
 }
 
+/** A link from before teams were named so: the same page under /teams, with its query kept. */
+function OldListLink() {
+	const location = useLocation();
+	return <Navigate replace to={`${location.pathname.replace(/\/lists(?=\/|$)/, "/teams")}${location.search}`} />;
+}
+
 /** People's work, from `t10-collab`. */
 export const collab: WorkbenchModule = {
 	id: "collab",
@@ -25,17 +32,20 @@ export const collab: WorkbenchModule = {
 	routes: [
 		{ path: "tasks", element: <TasksPage /> },
 		{ path: "tasks/:id", element: <TaskPage /> },
-		{ path: "lists", element: <ListsPage /> },
-		{ path: "lists/:id", element: <ListPage /> },
+		{ path: "teams", element: <ListsPage /> },
+		{ path: "teams/:id", element: <ListPage /> },
+		// Teams were shared lists: their old links still open them.
+		{ path: "lists", element: <OldListLink /> },
+		{ path: "lists/:id", element: <OldListLink /> },
 		{ path: "task-admin", element: <AdminPage /> },
 	],
 	nav: [
 		{ key: "tasks", label: "Tasks", to: "tasks", icon: CheckSquare, unread: true },
-		{ key: "lists", label: "Shared lists", to: "lists", icon: ListTodo },
+		{ key: "teams", label: "Work groups", to: "teams", icon: UsersRound },
 		{ key: "task-admin", label: "Task admin", to: "task-admin", icon: ShieldCheck, moduleAdmin: true },
 	],
 	eventLabel,
-	records: { work_item: "tasks/:id", list: "lists/:id" },
+	records: { work_item: "tasks/:id", list: "teams/:id" },
 	onNotifications: (client: QueryClient) => void client.invalidateQueries({ queryKey: ["offers"] }),
 	HomeRows,
 	WaitingRows,

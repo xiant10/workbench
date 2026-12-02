@@ -44,7 +44,7 @@ export function AdminPage() {
 	const owner = useMutation({
 		mutationFn: ({ id, to }: { id: string; to: string }) => setListOwner(id, to),
 		onSuccess: (_, { to }) => {
-			toast(t("{name} owns the list now.", { name: name(to) }));
+			toast(t("{name} owns the work group now.", { name: name(to) }));
 			refresh();
 		},
 		onError: (error) => toast(describe(error)),
@@ -84,9 +84,9 @@ export function AdminPage() {
 				))}
 			</ul>
 			<LoadMore list={items} />
-			<h2>{t("Lists waiting for an owner")}</h2>
+			<h2>{t("Work groups waiting for an owner")}</h2>
 			{lists.isPending && <Skeleton />}
-			{lists.isSuccess && lists.data?.length === 0 && <Empty icon={ListTodo} title={t("No lists are waiting.")} />}
+			{lists.isSuccess && lists.data?.length === 0 && <Empty icon={ListTodo} title={t("No work groups are waiting.")} />}
 			<ul className="rows">
 				{lists.data?.map((list) => (
 					<li key={list.id} className="row">

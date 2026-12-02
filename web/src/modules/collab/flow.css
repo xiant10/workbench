@@ -1,0 +1,127 @@
+/* A list's workflow drawn as a flow (WorkflowFlow.tsx), and the editor around it (WorkflowEditor.tsx). */
+
+.flow { --flow-gap: 2.4rem; --flow-axis: 1.4rem; --flow-lane: 1.9rem; --flow-bg: var(--surface); overflow-x: auto; padding: 0.15rem 0.15rem 0.4rem; scrollbar-width: thin; }
+.flow.compact { --flow-gap: 1.9rem; --flow-axis: 1.05rem; --flow-lane: 1.6rem; }
+.flow-grid { display: grid; column-gap: var(--flow-gap); row-gap: 0; align-items: stretch; list-style: none; padding: 0; margin: 0; min-width: min-content; }
+.flow-cell { position: relative; display: flex; min-width: 0; }
+.flow-cell.dragging { opacity: 0.4; }
+.flow-cell.drop .flow-node { outline: 2px dashed var(--accent); outline-offset: 3px; }
+.flow-end-cell { align-items: flex-start; min-width: max-content; }
+.wf-field-label { font-size: 0.87rem; color: var(--muted); }
+
+/* The start and done ends. */
+.flow-terminal { display: inline-flex; align-items: center; gap: 0.35rem; margin-top: calc(var(--flow-axis) - 0.9rem); height: 1.8rem; padding: 0 0.75rem; border-radius: 999px; border: 1px dashed var(--line-strong); background: var(--flow-bg); color: var(--muted); font-size: 0.8rem; font-weight: 550; white-space: nowrap; }
+.flow-terminal.done { border: 1px solid transparent; background: var(--ok-soft); color: var(--ok); }
+button.flow-terminal { cursor: pointer; font-family: inherit; }
+button.flow-terminal:hover { border-color: var(--accent); color: var(--accent); background: var(--surface); }
+button.flow-terminal.selected { border: 1px solid var(--accent); color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* The arrow to the next stage, with the place to add one in the editor. */
+.flow-arrow { position: absolute; left: 100%; top: calc(var(--flow-axis) - 5px); width: var(--flow-gap); height: 10px; display: block; }
+.flow-arrow svg { display: block; width: 100%; height: 10px; overflow: visible; }
+.flow-arrow line, .flow-arrow path { fill: none; stroke: var(--line-strong); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.flow-insert { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 22px; height: 22px; min-height: 0; padding: 0; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--surface); color: var(--muted); display: inline-flex; align-items: center; justify-content: center; opacity: 0.6; box-shadow: var(--shadow-sm); transition: opacity 0.12s, transform 0.12s; }
+.flow-arrow:hover .flow-insert, .flow-insert:focus-visible { opacity: 1; color: var(--accent); border-color: var(--accent); transform: scale(1.1); }
+
+/* A stage. */
+.flow-node { flex: 1; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 0.45rem; min-width: 0; padding: 0.7rem 0.8rem 0.75rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow-sm); color: var(--text); text-align: left; font: inherit; font-weight: 400; white-space: normal; transition: border-color 0.12s, box-shadow 0.12s, opacity 0.12s; }
+.flow.compact .flow-node { padding: 0.45rem 0.6rem 0.5rem; gap: 0.3rem; border-radius: 10px; }
+button.flow-node { cursor: pointer; height: auto; }
+button.flow-node:hover { border-color: var(--line-strong); box-shadow: var(--shadow); background: var(--surface); }
+.flow-node.current, .flow-node.selected, button.flow-node.selected:hover { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.flow-node.passed { opacity: 0.62; }
+.flow-node.invalid { border-color: var(--danger); }
+.flow-node.invalid.selected { box-shadow: 0 0 0 3px var(--danger-soft); }
+.flow-node-head { display: flex; align-items: center; gap: 0.45rem; min-width: 0; min-height: 1.3rem; }
+.flow-index { flex: none; width: 1.2rem; height: 1.2rem; border-radius: 50%; background: var(--sunken); color: var(--muted); font-size: 0.7rem; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; }
+.flow-node.current .flow-index { background: var(--accent); color: var(--on-accent); }
+.flow-node.passed .flow-index { background: var(--ok-soft); color: var(--ok); }
+.flow-name { flex: 1; min-width: 0; font-weight: 620; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow.compact .flow-name { font-size: 0.85rem; }
+.flow-count { flex: none; font-size: 0.72rem; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 0.05rem 0.45rem; }
+.flow-here { flex: none; font-size: 0.68rem; font-weight: 650; color: var(--on-accent); background: var(--accent); border-radius: 999px; padding: 0.05rem 0.45rem; text-transform: uppercase; letter-spacing: 0.03em; }
+.flow-problem { flex: none; color: var(--danger); }
+.flow-holders { display: flex; flex-wrap: wrap; gap: 0.3rem 0.65rem; font-size: 0.82rem; color: var(--text); }
+.flow-holder { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 0; }
+.flow-holder-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow.compact .flow-holders { font-size: 0.78rem; color: var(--muted); }
+.flow-outputs { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; padding-top: 0.45rem; border-top: 1px solid var(--line); }
+.flow-label { flex-basis: 100%; font-size: 0.68rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.flow-output { display: inline-flex; align-items: center; gap: 0.2rem; font-size: 0.74rem; padding: 0.06rem 0.45rem; border-radius: 6px; border: 1px dashed var(--line-strong); color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-output.required { border: 1px solid transparent; background: var(--accent-soft); color: var(--accent); font-weight: 550; }
+.flow-guide { font-size: 0.78rem; color: var(--muted); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.flow-skip { display: inline-flex; align-items: center; gap: 0.25rem; align-self: flex-start; max-width: 100%; font-size: 0.72rem; color: var(--warn); background: var(--warn-soft); border-radius: 6px; padding: 0.06rem 0.4rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A way back: from under one stage to under an earlier one, in its own lane. */
+.flow-back { position: relative; height: var(--flow-lane); pointer-events: none; }
+.flow-back:first-of-type { margin-top: 0.2rem; }
+.flow-back-line { --col: calc((100% - (var(--span) - 1) * var(--flow-gap)) / var(--span)); position: absolute; left: calc(var(--col) / 2); right: calc(var(--col) / 2); top: calc(var(--depth) * var(--flow-lane) * -1); bottom: calc(var(--flow-lane) / 2); border: 1.5px dashed var(--warn); border-top: 0; border-radius: 0 0 12px 12px; opacity: 0.75; }
+.flow-back-line::before { content: ""; position: absolute; left: -5.25px; top: -1px; border-left: 4.5px solid transparent; border-right: 4.5px solid transparent; border-bottom: 6px solid var(--warn); }
+.flow-back-label { position: absolute; left: 50%; bottom: calc(var(--flow-lane) / 2); translate: -50% 50%; display: inline-flex; align-items: center; gap: 0.25rem; padding: 0 0.45rem; background: var(--flow-bg); color: var(--warn); font-size: 0.72rem; font-weight: 550; white-space: nowrap; }
+
+/* On a list's page. */
+.flow-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 1rem 1rem 0.6rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.flow-card-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.flow-card-head h2 { margin: 0; }
+.flow-facts { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; font-size: 0.8rem; color: var(--muted); margin: 0; padding: 0; list-style: none; }
+.flow-facts li { display: inline-flex; align-items: center; gap: 0.3rem; }
+
+/* The editor. */
+.dialog.wf-editor { max-width: min(1180px, 100%); height: min(880px, calc(100dvh - 2rem)); padding: 0; gap: 0; overflow: hidden; }
+.wf-head { display: flex; align-items: center; gap: 0.6rem; padding: 0.85rem 1.25rem; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.wf-head h2 { display: inline-flex; align-items: center; gap: 0.45rem; }
+.wf-head .quiet { font-size: 0.85rem; }
+.wf-attention { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--danger); background: var(--danger-soft); border: 0; border-radius: 999px; padding: 0.2rem 0.6rem; font-size: 0.8rem; font-weight: 550; min-height: 0; }
+.wf-canvas { --dot: color-mix(in srgb, var(--line-strong) 70%, transparent); flex: none; max-height: 52%; overflow: auto; padding: 1.4rem 1.25rem 0.9rem; background-color: var(--sunken); background-image: radial-gradient(var(--dot) 1px, transparent 1.2px); background-size: 18px 18px; border-bottom: 1px solid var(--line); }
+.wf-canvas .flow { --flow-bg: var(--sunken); }
+.wf-hint { margin: 0.5rem 0 0; font-size: 0.76rem; color: var(--muted); }
+.wf-panel { flex: 1; min-height: 0; overflow-y: auto; padding: 1.1rem 1.25rem 1.25rem; display: flex; flex-direction: column; gap: 1rem; }
+.wf-panel-head { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.wf-panel-head h3 { margin: 0; font-size: 0.98rem; font-weight: 650; }
+.wf-panel-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 1.25rem 2rem; align-items: start; }
+.wf-section { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.wf-section > h4 { margin: 0; font-size: 0.7rem; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.wf-section label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.87rem; color: var(--muted); }
+.wf-section label.with-label { flex-direction: row; align-items: center; }
+.wf-section textarea { resize: vertical; min-height: 4.2rem; }
+.wf-help { font-size: 0.78rem; color: var(--muted); margin: -0.35rem 0 0; }
+.wf-foot { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1.25rem; border-top: 1px solid var(--line); background: var(--surface); }
+
+.wf-holders { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.wf-holder { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.15rem 0.2rem 0.15rem 0.2rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 0.85rem; color: var(--text); }
+.wf-holder .icon-button { width: 22px; height: 22px; min-height: 0; padding: 0; }
+.wf-tag { font-size: 0.68rem; font-weight: 600; color: var(--muted); background: var(--sunken); border-radius: 999px; padding: 0.02rem 0.4rem; }
+.wf-tag.warn { color: var(--warn); background: var(--warn-soft); }
+.menu.wf-menu { max-height: 320px; overflow-y: auto; }
+.menu.wf-menu > button .wf-tag { margin-left: auto; }
+
+.wf-outputs { display: flex; flex-direction: column; gap: 0.4rem; }
+.wf-output { display: grid; grid-template-columns: minmax(0, 1fr) 8.5rem auto auto; gap: 0.4rem; align-items: center; padding: 0.4rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.wf-output > .wf-output-values { grid-column: 1 / -2; }
+.wf-output label.with-label { font-size: 0.8rem; gap: 0.3rem; white-space: nowrap; }
+.wf-empty-outputs { font-size: 0.82rem; color: var(--muted); padding: 0.6rem 0.7rem; border: 1px dashed var(--line-strong); border-radius: 10px; margin: 0; }
+
+.wf-start { display: flex; flex-direction: column; gap: 0.9rem; padding: 0.5rem 0; }
+.wf-start h3 { margin: 0; font-size: 1rem; }
+.wf-templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0.75rem; }
+.wf-template { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0.5rem; padding: 0.9rem; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); text-align: left; font: inherit; color: var(--text); height: auto; white-space: normal; cursor: pointer; }
+.wf-template:hover { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); background: var(--surface); }
+.wf-template strong { font-size: 0.92rem; }
+.wf-template span { font-size: 0.8rem; color: var(--muted); }
+.wf-template-route { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; }
+.wf-template-route b { font-size: 0.72rem; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 0.05rem 0.4rem; }
+.wf-rules { margin: 0; padding-left: 1.1rem; font-size: 0.8rem; color: var(--muted); display: flex; flex-direction: column; gap: 0.3rem; }
+
+@media (max-width: 760px) {
+	.wf-panel-grid { grid-template-columns: minmax(0, 1fr); }
+	.dialog.wf-editor { height: calc(100dvh - 1rem); }
+	.wf-canvas { max-height: 45%; }
+	.wf-output { grid-template-columns: minmax(0, 1fr) auto; }
+	.wf-output > select { grid-column: 1; }
+}
+.wf-section-field { display: flex; flex-direction: column; gap: 0.4rem; }
+.task-workflow .flow { margin: 0 -0.15rem; }
+.flow-norunner { align-self: flex-start;  display: inline-flex; align-items: center; gap: 0.2rem; font-size: 0.7rem; font-weight: 600; color: var(--warn); background: var(--warn-soft); border-radius: 6px; padding: 0.02rem 0.35rem; white-space: nowrap; }
+.flow-node:has(.flow-norunner) { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
+.runner-waiting { display: flex; align-items: flex-start; gap: 0.45rem; margin: 0.5rem 0 0; padding: 0.5rem 0.7rem; border-radius: 10px; background: var(--warn-soft); color: var(--text); font-size: 0.85rem; line-height: 1.4; }
+.runner-waiting > svg { flex: none; margin-top: 0.15rem; color: var(--warn); }

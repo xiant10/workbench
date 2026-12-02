@@ -1,4 +1,4 @@
-import { postJSON, request } from "../../lib/api.ts";
+import { ApiError, postJSON, request } from "../../lib/api.ts";
 import type { Page } from "../../lib/paged.tsx";
 
 export type Status = "todo" | "doing" | "done" | "cancelled";
@@ -46,6 +46,8 @@ export type Item = {
 	visibility?: "team" | "participants";
 	/** The type's transitions the reader may take now. Only a single read has it. */
 	moves?: Move[];
+	/** Its open questions: who waits on whom, and since when. Only a single read has it. */
+	questions?: Question[];
 };
 
 /** A field a type declares: a small part of JSON Schema, so any type can be drawn. */
@@ -69,7 +71,41 @@ export type MoveResult = { reply?: string; links?: { url: string; title: string 
  * A step of a list's workflow. The item goes to one of `holders` (`holder` is the first): the one that held it before, or else the least busy.
  * `on_changes` is the earlier stage an item goes back to when its holder finds something; `skip_when` says when the holder before may pass over it.
  */
-export type Stage = { id?: string; name: string; holders: string[]; holder: string; on_changes?: string; guide?: string; skip_when?: string };
+export type Stage = { id?: string; name: string; holders: string[]; holder: string; on_changes?: string; guide?: string; skip_when?: string; outputs?: StageOutputs };
+/** A field a stage's pass fills: an item type's kinds, plus link, a URL with an optional title. */
+export type OutputField = { type: "string" | "integer" | "number" | "boolean" | "link"; title?: string; enum?: (string | number | boolean)[] };
+/** What a stage owes when its holder passes it, in the form item types use, and which of the fields are required. */
+export type StageOutputs = { type?: "object"; properties: Record<string, OutputField>; order: string[]; required: string[] };
+/** A list's charter: its owners' conventions and definition of done, with who wrote it. */
+export type Charter = { text: string; by: string; at: string };
+/** A move along a workflow as it was made, with what the stage handed on. */
+export type Handoff = {
+	id: string;
+	from_stage?: string;
+	to_stage?: string;
+	result: "pass" | "changes" | "moved" | "started" | "lead";
+	round: number;
+	by: string;
+	to?: string;
+	note: string;
+	output: Record<string, unknown>;
+	at: string;
+};
+/** A question an item's owner asked a member who can read it. `to` is who is asked now; `first_to` who was asked first. */
+export type Question = {
+	id: string;
+	item_id: string;
+	asker: string;
+	to: string;
+	first_to: string;
+	question: string;
+	answer?: string;
+	answered_by?: string;
+	state: "open" | "answered" | "withdrawn" | "closed";
+	asked_at: string;
+	answered_at?: string;
+	readdressed_at?: string;
+};
 export type Workflow = { list_id: string; version: number; stages: Stage[]; rounds: number; lead: string; auto_start: boolean; updated_by: string; updated_at: string };
 /** Where a result takes an item: a stage and its holder (or holders, one picked at the move), done, or the lead when it went back too often. */
 export type Step = { stage?: string; name?: string; to?: string; holders?: string[]; skips?: string[]; done?: boolean; reason?: "rounds" | "holder_gone" };
@@ -125,6 +161,8 @@ export type TaskList = {
 	has_workflow?: boolean;
 	/** Only on a single read, when the list has one. */
 	workflow?: Workflow;
+	/** Only on a single read, when its owners wrote one. */
+	charter?: Charter;
 };
 export type Visibility = "none" | "direct_reports" | "all_reports";
 
@@ -163,8 +201,27 @@ export const addComment = (id: string, body: string, mentions: string[] = []) =>
 export const addLink = (id: string, link: { url: string; title?: string; kind?: LinkKind }) => postJSON<ItemLink>(`${base}/work-items/${id}/links`, link);
 export const removeLink = (id: string, link: string) => send<void>("DELETE", `/work-items/${id}/links/${link}`);
 export const sendItem = (id: string, body: Record<string, unknown>) => postJSON<Offer>(`${base}/work-items/${id}/send`, body);
-/** Finish the caller's stage: pass to the next, or send back with what to fix. */
-export const advanceItem = (id: string, result: "pass" | "changes", note: string, to?: string) => postJSON<Item>(`${base}/work-items/${id}/advance`, { result, note, to });
+/** Finish the caller's stage: pass to the next, with the stage's outputs, or send back with what to fix. */
+export const advanceItem = (id: string, result: "pass" | "changes", note: string, to?: string, output?: Record<string, unknown>) =>
+	postJSON<Item>(`${base}/work-items/${id}/advance`, { result, note, to, ...(output === undefined ? {} : { output }) });
+
+/**
+ * The fields an `output_invalid` refusal names, each as missing, invalid or unknown. Collab's message names them as "key is why",
+ * with the stage's own keys, so it reads the same from the route and the tool.
+ */
+export function outputProblems(error: unknown): Record<string, "missing" | "invalid" | "unknown"> | undefined {
+	if (!(error instanceof ApiError) || error.code !== "output_invalid") return undefined;
+	const found: Record<string, "missing" | "invalid" | "unknown"> = {};
+	for (const match of error.message.matchAll(/([a-z][a-z0-9_]*) is (missing|invalid|unknown)/g)) found[match[1] as string] = match[2] as "missing" | "invalid" | "unknown";
+	return found;
+}
+export const listHandoffs = async (id: string) => (await request<{ handoffs: Handoff[] }>(`${base}/work-items/${id}/handoffs`)).handoffs;
+export const listQuestions = async (id: string) => (await request<{ questions: Question[] }>(`${base}/work-items/${id}/questions`)).questions;
+export const askQuestion = (id: string, to: string, question: string) => postJSON<Question>(`${base}/work-items/${id}/questions`, { to, question });
+export const answerQuestion = (id: string, answer: string) => postJSON<Question>(`${base}/questions/${id}/answer`, { answer });
+export const withdrawQuestion = (id: string) => send<Question>("DELETE", `/questions/${id}`);
+/** Set a list's charter, as an owner, or clear it with "". */
+export const setCharter = (id: string, text: string) => (text === "" ? send<void>("DELETE", `/lists/${id}/charter`) : send<Charter>("PUT", `/lists/${id}/charter`, { text }));
 /** Start an item on its list's workflow, the first stage when `stage` is left out, or put it at a stage. */
 export const putAtStage = (id: string, stage?: string, note = "") => postJSON<Item>(`${base}/work-items/${id}/stage`, { stage, note });
 
@@ -177,7 +234,8 @@ export const findPeople = async (q: string) => (await request<{ people: Person[]
 export const listUnits = async () => (await request<{ units: Unit[] }>(`${base}/units`)).units;
 
 export const getList = (id: string) => request<TaskList>(`${base}/lists/${id}`);
-export const createList = (name: string) => postJSON<TaskList>(`${base}/lists`, { name });
+/** A client_ref makes a retry return the list the first call made. */
+export const createList = (name: string, clientRef?: string) => postJSON<TaskList>(`${base}/lists`, { name, ...(clientRef === undefined ? {} : { client_ref: clientRef }) });
 export const putListMember = (id: string, user: string, role: ListRole = "member") => send<void>("PUT", `/lists/${id}/members/${user}`, { role });
 /** Rename, archive, or link a team. An empty `org_unit_id` clears the link. */
 export const updateList = (id: string, patch: { name?: string; archived?: boolean; org_unit_id?: string }) => send<TaskList>("PATCH", `/lists/${id}`, patch);

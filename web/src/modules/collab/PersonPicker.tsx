@@ -6,7 +6,7 @@ import { findPeople } from "./api.ts";
 import { usePeople } from "./usePeople.ts";
 
 /** Finds a teammate by name, showing their team, and leaves out anyone in `exclude`. */
-export function PersonPicker({ label, exclude, disabled, onPick }: { label: string; exclude: string[]; disabled?: boolean; onPick(userId: string): void }) {
+export function PersonPicker({ label, exclude, disabled, placeholder, onPick }: { label: string; exclude: string[]; disabled?: boolean; placeholder?: string; onPick(userId: string): void }) {
 	const { t } = useI18n();
 	const { unit } = usePeople();
 	const [query, setQuery] = useState("");
@@ -16,7 +16,7 @@ export function PersonPicker({ label, exclude, disabled, onPick }: { label: stri
 	return (
 		// Focus leaving the picker closes its results.
 		<div className="person-picker" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
-			<input value={query} placeholder={t("Find a teammate")} aria-label={label} disabled={disabled} onFocus={() => setOpen(true)} onChange={(event) => { setQuery(event.target.value); setOpen(true); }} onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }} />
+			<input value={query} placeholder={placeholder ?? t("Find a teammate")} aria-label={label} disabled={disabled} onFocus={() => setOpen(true)} onChange={(event) => { setQuery(event.target.value); setOpen(true); }} onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }} />
 			{open && (
 				<ul className="picker">
 					{candidates.map((person) => (

@@ -18,13 +18,13 @@ const EVENTS: Record<string, string> = {
 	"comment.added": "Added a comment",
 	"link.added": "Added a link",
 	"link.removed": "Removed a link",
-	"list.created": "Created a list",
-	"list.linked": "Linked a list to a team",
-	"list.member_set": "Changed a list's members",
-	"list.member_removed": "Removed a list member",
-	"list.unit_deleted": "A linked team was deleted",
+	"list.created": "Created a work group",
+	"list.linked": "Linked a work group to a unit",
+	"list.member_set": "Changed a work group's members",
+	"list.member_removed": "Removed a work group member",
+	"list.unit_deleted": "A linked unit was deleted",
 	"list.members_departed": "Members left the tenant",
-	"list.owner_assigned": "Gave the list a new owner",
+	"list.owner_assigned": "Gave the work group a new owner",
 	"settings.changed": "Changed task visibility",
 	"workflow.moved": "Put it at a stage of the workflow",
 	"workflow.moved.pass": "Passed a stage",
@@ -34,13 +34,13 @@ const EVENTS: Record<string, string> = {
 	"workflow.moved.skip": "Passed it over a stage",
 	"workflow.moved.auto": "Started it on the workflow",
 	"workflow.left": "It left the workflow: its stage was removed",
-	"workflow.left.list_changed": "It left the workflow: it moved off the list",
-	"item.list_changed": "Moved it to another list",
+	"workflow.left.list_changed": "It left the workflow: it moved off the work group",
+	"item.list_changed": "Moved it to another work group",
 	"item.state_changed": "Moved it",
-	"list.holder_named": "Named you a holder on a list's workflow",
-	"list.holding_changed": "Changed whether they take a list's workflow tasks",
-	"list.workflow_changed": "Changed a list's workflow",
-	"list.workflow_removed": "Removed a list's workflow",
+	"list.holder_named": "Named you a holder on a work group's workflow",
+	"list.holding_changed": "Changed whether they take a work group's workflow tasks",
+	"list.workflow_changed": "Changed a work group's workflow",
+	"list.workflow_removed": "Removed a work group's workflow",
 };
 
 export function eventLabel(kind: string): string {
@@ -72,7 +72,7 @@ export function runCause(kind: string, name: string, t: (text: string, vars?: Re
 		case "work.commented":
 			return t("Comment by {name}", { name });
 		case "list.item_added":
-			return t("{name} added a task to its list", { name });
+			return t("{name} added a task to its work group", { name });
 		default:
 			return kind;
 	}

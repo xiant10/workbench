@@ -20,14 +20,16 @@ export type Automation = {
 export type Firing = {
 	id: string;
 	scheduled_for: string;
-	state: "claimed" | "running" | "done" | "failed" | "skipped";
+	state: "claimed" | "running" | "done" | "failed" | "skipped" | "stopped";
 	session_id?: string;
 	problem?: string;
+	/** Who stopped a stopped one. */
+	stopped_by?: string;
 	finished_at: string | null;
 };
 
 /** A firing's state, as its owner reads it. */
-export const FIRING_LABELS: Record<Firing["state"], string> = { claimed: "Waiting", running: "Running", done: "Done", failed: "Failed", skipped: "Skipped" };
+export const FIRING_LABELS: Record<Firing["state"], string> = { claimed: "Waiting", running: "Running", done: "Done", failed: "Failed", skipped: "Skipped", stopped: "Stopped" };
 
 /**
  * A run an agent teammate's automation made for one record, such as a task. `cause_firing` is the run that handed the
@@ -54,6 +56,11 @@ export const updateAutomation = (id: string, change: Partial<Omit<Draft, "agent"
 export const deleteAutomation = (id: string) => request<void>(`${base}/automations/${encodeURIComponent(id)}`, { method: "DELETE" });
 /** A record's teammate runs, newest first: every one for a tenant admin, and for anyone else those whose notices reach them. */
 export const recordRuns = (ref: string) => request<{ firings: RecordRun[] }>(`${base}/firings?ref=${encodeURIComponent(ref)}`).then((body) => body.firings);
+/**
+ * Stops an agent teammate's run while it waits or goes, for a tenant admin or the person its notices reach. A run in t10
+ * ends within seconds; a runner's when it next checks in, within 30 seconds, and its calls are refused meanwhile.
+ */
+export const stopFiring = (id: string) => postJSON<Firing>(`${base}/firings/${encodeURIComponent(id)}/stop`, {});
 export const runAutomation = (id: string) => postJSON<Firing>(`${base}/automations/${encodeURIComponent(id)}/run`, {});
 
 /** Days of the week as cron numbers, Monday first. */

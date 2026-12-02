@@ -1,25 +1,30 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, ChevronLeft, ChevronRight, FileQuestion, ListTodo, LogOut, Plus, Settings, X } from "lucide-react";
+import { Archive, Bot, Sparkles, ChevronLeft, ChevronRight, Columns3, Crown, FileQuestion, ListTodo, LogOut, Plus, Route, Settings, UsersRound, X } from "lucide-react";
 import { type FormEvent, Fragment, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError } from "../../lib/api.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { LoadMore, usePaged } from "../../lib/paged.tsx";
 import { Avatar, Dialog, Empty, Skeleton, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { claimItem, createItem, createList, getList, type Item, itemsPage, type ListRole, listsPage, listUnits, putAtStage, putListMember, removeListMember, type TaskList, updateList } from "./api.ts";
+import { advanceItem, claimItem, createItem, createList, getList, type Item, itemsPage, type ListRole, listsPage, listUnits, putAtStage, putListMember, removeListMember, type TaskList, updateList } from "./api.ts";
+import { NewTeamDialog, TeamSetup } from "../agents/Teams.tsx";
+import { ListCharter } from "./Charter.tsx";
 import { PersonPicker } from "./PersonPicker.tsx";
 import { isClosed, ItemRow } from "./TasksPage.tsx";
+import { RunnerWaiting, useNoRunner, useRunners } from "./runners.tsx";
+import { MemberFacts, TeamBoard, useTeammates } from "./team.tsx";
 import { usePeople } from "./usePeople.ts";
 import { ListWorkflow, workflowImpact } from "./Workflow.tsx";
 
 export function ListsPage() {
 	const { t, describe } = useI18n();
-	const { path } = useWorkspace();
+	const { path, isAdmin } = useWorkspace();
 	const { unit } = usePeople();
 	const client = useQueryClient();
 	const navigate = useNavigate();
 	const [name, setName] = useState("");
+	const [wizard, setWizard] = useState(false);
 	const [archived, setArchived] = useState(false);
 	const lists = usePaged(["lists", archived], (cursor) => listsPage(cursor, archived));
 	const add = useMutation({
@@ -28,7 +33,7 @@ export function ListsPage() {
 			setName("");
 			void client.invalidateQueries({ queryKey: ["lists"] });
 			// A new list is empty, so the next step is on its own page: add work and people.
-			navigate(path(`lists/${list.id}`));
+			navigate(path(`teams/${list.id}`));
 		},
 	});
 	const submit = (event: FormEvent) => {
@@ -38,12 +43,19 @@ export function ListsPage() {
 	return (
 		<div className="page">
 			<header className="page-head">
-				<h1>{t("Shared lists")}</h1>
+				<h1>{t("Work groups")}</h1>
+				{isAdmin && !archived && (
+					<button type="button" className="ghost" onClick={() => setWizard(true)}>
+						<Sparkles size={15} aria-hidden="true" />
+						{t("From a template")}
+					</button>
+				)}
 			</header>
-			<p className="quiet">{t("Lists anyone on them can take work from.")}</p>
+			{wizard && <NewTeamDialog onClose={() => setWizard(false)} />}
+			<p className="quiet">{t("People and agent teammates working together. Each work group has its tasks, and can have a workflow and a charter.")}</p>
 			{!archived && (
 				<form className="add-row" onSubmit={submit}>
-					<input value={name} maxLength={200} placeholder={t("New list")} aria-label={t("New list")} onChange={(event) => setName(event.target.value)} />
+					<input value={name} maxLength={200} placeholder={t("New work group")} aria-label={t("New work group")} onChange={(event) => setName(event.target.value)} />
 					<button type="submit" className="primary" disabled={name.trim() === "" || add.isPending}>
 						<Plus size={15} aria-hidden="true" />
 						{t("Add")}
@@ -52,15 +64,15 @@ export function ListsPage() {
 			)}
 			{add.isError && <p className="inline-error" role="alert">{describe(add.error)}</p>}
 			{lists.isPending && <Skeleton />}
-			{lists.isSuccess && lists.data?.length === 0 && <Empty icon={ListTodo} title={t(archived ? "No archived lists." : "No shared lists yet.")} />}
+			{lists.isSuccess && lists.data?.length === 0 && <Empty icon={ListTodo} title={t(archived ? "No archived work groups." : "No work groups yet.")} />}
 			<ul className="rows">
 				{lists.data?.map((list) => (
 					<li key={list.id} className="row">
 						<span className="row-icon accent">
-							<ListTodo size={16} aria-hidden="true" />
+							<UsersRound size={16} aria-hidden="true" />
 						</span>
 						<div className="row-main">
-							<Link to={path(`lists/${list.id}`)}>{list.name}</Link>
+							<Link to={path(`teams/${list.id}`)}>{list.name}</Link>
 							<span className="quiet">{summary(list, t, unit)}</span>
 						</div>
 						{list.has_workflow === true && <span className="pill">{t("Workflow")}</span>}
@@ -72,7 +84,7 @@ export function ListsPage() {
 			<LoadMore list={lists} />
 			<p>
 				<button type="button" className="link" onClick={() => setArchived(!archived)}>
-					{t(archived ? "Back to current lists" : "Show archived lists")}
+					{t(archived ? "Back to current work groups" : "Show archived work groups")}
 				</button>
 			</p>
 		</div>
@@ -80,10 +92,12 @@ export function ListsPage() {
 }
 
 function summary(list: TaskList, t: ReturnType<typeof useI18n>["t"], unit: (id: string) => string): string {
-	const parts = [t("{n} open", { n: list.counts?.open ?? 0 }), t("{n} members", { n: list.counts?.members ?? 0 })];
-	if (list.org_unit_id && unit(list.org_unit_id) !== "") parts.push(t("Linked to {team}", { team: unit(list.org_unit_id) }));
+	const parts = [t("{n} open", { n: list.counts?.open ?? 0 }), ((list.counts?.members ?? 0) === 1 ? t("1 member") : t("{n} members", { n: list.counts?.members ?? 0 }))];
+	if (list.org_unit_id && unit(list.org_unit_id) !== "") parts.push(t("Linked to {unit}", { unit: unit(list.org_unit_id) }));
 	return parts.join(" · ");
 }
+
+type View = "board" | "tasks" | "workflow" | "people";
 
 export function ListPage() {
 	const { id = "" } = useParams();
@@ -96,6 +110,10 @@ export function ListPage() {
 	const [title, setTitle] = useState("");
 	const [showDone, setShowDone] = useState(false);
 	const [editing, setEditing] = useState(false);
+	const [params, setParams] = useSearchParams();
+	const noRunner = useNoRunner();
+	const runners = useRunners();
+	const teammates = useTeammates();
 	const list = useQuery({ queryKey: ["list", id], queryFn: () => getList(id), retry: false });
 	const items = usePaged(["items", "list", id], (cursor) => itemsPage(`view=list&list=${id}`, cursor));
 	const refresh = () => {
@@ -113,6 +131,8 @@ export function ListPage() {
 	});
 	const claim = useMutation({ mutationFn: claimItem, onSuccess: refresh, onError: failed });
 	const start = useMutation({ mutationFn: (item: string) => putAtStage(item), onSuccess: refresh, onError: failed });
+	const pass = useMutation({ mutationFn: (item: string) => advanceItem(item, "pass", ""), onSuccess: refresh, onError: failed });
+	const move = useMutation({ mutationFn: ({ item, stage }: { item: string; stage: string }) => putAtStage(item, stage), onSuccess: refresh, onError: failed });
 	const addMember = useMutation({ mutationFn: (user: string) => putListMember(id, user), onSuccess: refresh, onError: failed });
 	const setRole = useMutation({ mutationFn: ({ user, role }: { user: string; role: ListRole }) => putListMember(id, user, role), onSuccess: refresh, onError: failed });
 	const removeMember = useMutation({ mutationFn: (user: string) => removeListMember(id, user), onSuccess: refresh, onError: failed });
@@ -122,7 +142,7 @@ export function ListPage() {
 		onSuccess: () => {
 			refresh();
 			toast(t("You left {name}", { name: list.data?.name ?? "" }));
-			navigate(path("lists"));
+			navigate(path("teams"));
 		},
 		onError: failed,
 	});
@@ -130,7 +150,7 @@ export function ListPage() {
 	if (list.error instanceof ApiError && list.error.status === 404) {
 		return (
 			<div className="page">
-				<Empty icon={FileQuestion} title={t("This list is gone, or you no longer have access")} />
+				<Empty icon={FileQuestion} title={t("This work group is gone, or you no longer have access")} />
 			</div>
 		);
 	}
@@ -148,6 +168,7 @@ export function ListPage() {
 	const workflow = list.data?.workflow;
 	const first = workflow?.stages[0];
 	// On a list with a workflow, open tasks group by stage in the route's order, then those not on it.
+	const counts = Object.fromEntries((workflow?.stages ?? []).map((stage) => [stage.id ?? "", open.filter((item) => item.stage === stage.id).length]));
 	const groups =
 		workflow === undefined
 			? []
@@ -168,14 +189,14 @@ export function ListPage() {
 		if (title.trim() !== "" && !add.isPending) add.mutate();
 	};
 	const askLeave = async () => {
-		if (await confirm({ title: t("Leave this list?"), body: t("You keep tasks you own or collaborate on. An owner can add you back."), action: t("Leave") })) leave.mutate();
+		if (await confirm({ title: t("Leave this work group?"), body: t("You keep tasks you own or collaborate on. An owner can add you back."), action: t("Leave") })) leave.mutate();
 	};
 	const askArchive = async () => {
-		const body = t("Nobody can add to it, and it moves to archived lists. You can restore it.");
-		if (await confirm({ title: t("Archive this list?"), body: workflow === undefined ? body : `${body} ${t("Tasks on its workflow keep moving to their holders.")}`, action: t("Archive") })) archive.mutate(true);
+		const body = t("Nobody can add to it, and it moves to archived work groups. You can restore it.");
+		if (await confirm({ title: t("Archive this work group?"), body: workflow === undefined ? body : `${body} ${t("Tasks on its workflow keep moving to their holders.")}`, action: t("Archive") })) archive.mutate(true);
 	};
 	const row = (item: Item) => (
-		<ItemRow key={item.id} item={item} editable>
+		<ItemRow key={item.id} item={item} editable onList>
 			{item.owners.length === 0 ? (
 				!isClosed(item) &&
 				(first !== undefined && !isArchived ? (
@@ -196,26 +217,99 @@ export function ListPage() {
 			)}
 		</ItemRow>
 	);
+	const view: View = (() => {
+		const asked = params.get("view") as View | null;
+		if (asked === "board" && workflow === undefined) return "tasks";
+		return asked ?? (workflow !== undefined ? "board" : "tasks");
+	})();
+	const setView = (next: View) => setParams(next === (workflow !== undefined ? "board" : "tasks") ? {} : { view: next }, { replace: true });
+	const agents = members.filter((member) => member.user_id.startsWith("acc_")).length;
+	const stalled = (workflow?.stages ?? []).filter((stage) => stage.holders.some((holder) => noRunner.has(holder)));
+	const tabs: { id: View; label: string; icon: typeof ListTodo; count?: number }[] = [
+		...(workflow !== undefined ? [{ id: "board" as View, label: t("Board"), icon: Columns3, count: open.length }] : []),
+		{ id: "tasks", label: t("Tasks"), icon: ListTodo, count: open.length },
+		...(workflow !== undefined || isOwner ? [{ id: "workflow" as View, label: t("Workflow and charter"), icon: Route }] : []),
+		{ id: "people", label: t("People"), icon: UsersRound, count: members.length },
+	];
+	const addForm = !isArchived && (
+		<form className="add-row" onSubmit={submit}>
+			<input value={title} maxLength={300} placeholder={workflow?.auto_start === true && first !== undefined ? t("Add a task: it starts at {stage}", { stage: first.name }) : t("Add a task")} aria-label={t("Add a task")} onChange={(event) => setTitle(event.target.value)} />
+			<button type="submit" className="primary" disabled={title.trim() === "" || add.isPending}>
+				<Plus size={15} aria-hidden="true" />
+				{t("Add")}
+			</button>
+		</form>
+	);
+	const finished = done.length > 0 && (
+		<>
+			<p>
+				<button type="button" className="link" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
+					{t(showDone ? "Hide finished ({n})" : "Show finished ({n})", { n: done.length })}
+				</button>
+			</p>
+			{showDone && <ul className="rows">{done.map(row)}</ul>}
+		</>
+	);
 	return (
 		<div className="page">
-			<Link className="crumb" to={path("lists")}>
+			<Link className="crumb" to={path("teams")}>
 				<ChevronLeft size={16} aria-hidden="true" />
-				{t("Shared lists")}
+				{t("Work groups")}
 			</Link>
-			<header className="page-head">
-				<h1>{list.data?.name}</h1>
+			<header className="page-head team-head">
+				<div className="team-head-main">
+					<h1>
+						{list.data?.name}
+					</h1>
+					<div className="team-facts">
+						<button type="button" className="link team-facts-people" onClick={() => setView("people")}>
+							<span className="team-people" aria-hidden="true">
+								{members.slice(0, 6).map((member) => (
+									<span key={member.user_id}>
+										<Avatar name={nameOf(member.user_id)} size={22} />
+									</span>
+								))}
+							</span>
+							{[
+								members.length - agents === 1 ? t("1 person") : t("{n} people", { n: members.length - agents }),
+								...(agents === 0 ? [] : [agents === 1 ? t("1 agent") : t("{n} agents", { n: agents })]),
+							].join(t(", "))}
+						</button>
+						{workflow !== undefined && (
+							<span>
+								<Crown size={13} aria-hidden="true" />
+								{t("Led by {name}", { name: nameOf(workflow.lead) })}
+							</span>
+						)}
+						{workflow !== undefined && (
+							<span>
+								<Route size={13} aria-hidden="true" />
+								{workflow.stages.map((stage) => stage.name).join(" → ")}
+							</span>
+						)}
+					</div>
+					{list.data?.charter !== undefined && view !== "workflow" && (
+						<p className="team-charter-line">
+							<button type="button" className="link" onClick={() => setView("workflow")}>
+								{t("Charter")}
+							</button>
+							{": "}
+							{list.data.charter.text}
+						</p>
+					)}
+				</div>
 				{isOwner && !isArchived && (
 					<button type="button" className="ghost" onClick={() => setEditing(true)}>
 						<Settings size={15} aria-hidden="true" />
-						{t("List settings")}
+						{t("Work group settings")}
 					</button>
 				)}
 			</header>
-			{list.data?.org_unit_id && unit(list.data.org_unit_id) !== "" && <p className="quiet">{t("Everyone in {team} is on this list.", { team: unit(list.data.org_unit_id) })}</p>}
+			{list.data?.org_unit_id && unit(list.data.org_unit_id) !== "" && <p className="quiet">{t("Everyone in {unit} is on this work group.", { unit: unit(list.data.org_unit_id) })}</p>}
 			{isArchived && (
 				<p className="banner card-banner">
 					<Archive size={15} aria-hidden="true" />
-					{t("This list is archived, so nothing new can be added.")}
+					{t("This work group is archived, so nothing new can be added.")}
 					{isOwner && (
 						<button type="button" className="link" disabled={archive.isPending} onClick={() => archive.mutate(false)}>
 							{t("Restore")}
@@ -223,82 +317,111 @@ export function ListPage() {
 					)}
 				</p>
 			)}
-			{list.data !== undefined && <ListWorkflow list={list.data} isOwner={isOwner && !isArchived} onSaved={refresh} />}
-			{!isArchived && (
-				<form className="add-row" onSubmit={submit}>
-					<input value={title} maxLength={300} placeholder={t("Add a task")} aria-label={t("Add a task")} onChange={(event) => setTitle(event.target.value)} />
-					<button type="submit" className="primary" disabled={title.trim() === "" || add.isPending}>
-						<Plus size={15} aria-hidden="true" />
-						{t("Add")}
+			{list.data !== undefined && !isArchived && <TeamSetup list={list.data} onDone={refresh} />}
+			<div className="team-tabs" role="tablist" aria-label={t("Views of this work group")}>
+				{tabs.map((tab) => (
+					<button key={tab.id} type="button" role="tab" aria-selected={view === tab.id} onClick={() => setView(tab.id)}>
+						<tab.icon size={14} aria-hidden="true" />
+						{tab.label}
+						{tab.count !== undefined && <span className="board-count">{tab.count}</span>}
 					</button>
-				</form>
+				))}
+			</div>
+			{view === "board" && list.data !== undefined && (
+				<>
+					{addForm}
+					{add.isError && <p className="inline-error" role="alert">{describe(add.error)}</p>}
+					<RunnerWaiting holders={stalled.flatMap((stage) => stage.holders)} stages={stalled.map((stage) => stage.name)} noRunner={noRunner} />
+					{items.isPending ? <Skeleton /> : <TeamBoard list={list.data} items={open} noRunner={noRunner} onStart={isArchived ? undefined : (item) => start.mutate(item)} starting={start.isPending} onMove={isOwner && !isArchived ? (item, stage) => move.mutate({ item, stage }) : undefined} onPass={(item) => pass.mutate(item)} passing={pass.isPending} />}
+					<LoadMore list={items} label="Load more tasks" />
+					{finished}
+				</>
 			)}
-			{add.isError && <p className="inline-error" role="alert">{describe(add.error)}</p>}
-			{items.isPending && <Skeleton />}
-			{items.isSuccess && open.length === 0 && <Empty icon={ListTodo} title={t(done.length === 0 ? "Nothing here." : "Everything on this list is done.")} />}
-			{workflow === undefined ? (
-				<ul className="rows">{open.map(row)}</ul>
-			) : (
-				<ul className="rows">
-					{groups.map((group) => (
-						<Fragment key={group.key}>
-							<li className="rows-heading">
-								<h2>
-									{group.title} <span className="quiet">{group.items.length}</span>
-								</h2>
-							</li>
-							{group.items.map(row)}
-						</Fragment>
-					))}
-				</ul>
+			{view === "tasks" && (
+				<>
+					{addForm}
+					{add.isError && <p className="inline-error" role="alert">{describe(add.error)}</p>}
+					{items.isPending && <Skeleton />}
+					{items.isSuccess && open.length === 0 && <Empty icon={ListTodo} title={t(done.length === 0 ? "Nothing here." : "All of this work group's tasks are done.")} />}
+					{workflow === undefined ? (
+						<ul className="rows">{open.map(row)}</ul>
+					) : (
+						<ul className="rows">
+							{groups.map((group) => (
+								<Fragment key={group.key}>
+									<li className="rows-heading">
+										<h2>
+											{group.title} <span className="quiet">{group.items.length}</span>
+										</h2>
+									</li>
+									{group.items.map(row)}
+								</Fragment>
+							))}
+						</ul>
+					)}
+					{finished}
+					<LoadMore list={items} label="Load more tasks" />
+				</>
 			)}
-			{done.length > 0 && (
-				<p>
-					<button type="button" className="link" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
-						{t(showDone ? "Hide finished ({n})" : "Show finished ({n})", { n: done.length })}
-					</button>
-				</p>
+			{view === "workflow" && list.data !== undefined && (
+				<>
+					<ListWorkflow list={list.data} isOwner={isOwner && !isArchived} onSaved={refresh} counts={counts} />
+					<ListCharter list={list.data} isOwner={isOwner && !isArchived} onSaved={refresh} />
+				</>
 			)}
-			{showDone && <ul className="rows">{done.map(row)}</ul>}
-			<LoadMore list={items} label="Load more tasks" />
-			<section>
-				<h2>{t("Members")}</h2>
-				<ul className="people">
-					{members.map((member) => {
-						const who = nameOf(member.user_id);
-						const lastOwner = member.role === "owner" && owners === 1;
-						return (
-							<li key={member.user_id}>
-								<Avatar name={who} size={24} />
-								<span>{who}</span>
-								{member.source === "org" && <span className="quiet">{t("From a linked team")}</span>}
-								{isOwner && !lastOwner ? (
-									<select className="compact" value={member.role} aria-label={t("Role of {name}", { name: who })} disabled={setRole.isPending} onChange={(event) => void askRole(member.user_id, event.target.value as ListRole)}>
-										<option value="owner">{t("Owner")}</option>
-										<option value="member">{t("Member")}</option>
-									</select>
-								) : (
-									<span className="quiet">{t(member.role === "owner" ? "Owner" : "Member")}</span>
-								)}
-								{isOwner && member.source === "manual" && !lastOwner && member.user_id !== me.user_id && (
-									<button type="button" className="icon-button" aria-label={t("Remove {name}", { name: who })} onClick={() => void askRemove(member.user_id)}>
-										<X size={14} aria-hidden="true" />
-									</button>
-								)}
-							</li>
-						);
-					})}
-				</ul>
-				{isOwner && <PersonPicker label={t("Add member")} exclude={members.map((member) => member.user_id)} disabled={addMember.isPending} onPick={(user) => addMember.mutate(user)} />}
-				{canLeave && (
-					<p>
-						<button type="button" className="ghost small" disabled={leave.isPending} onClick={() => void askLeave()}>
-							<LogOut size={14} aria-hidden="true" />
-							{t("Leave list")}
-						</button>
-					</p>
-				)}
-			</section>
+			{view === "people" && (
+				<section aria-label={t("People")} className="team-members">
+					{[
+						{ key: "people", title: t("People"), group: members.filter((member) => !member.user_id.startsWith("acc_")) },
+						{ key: "agents", title: t("Agent teammates"), group: members.filter((member) => member.user_id.startsWith("acc_")) },
+					]
+						.filter((part) => part.group.length > 0)
+						.map((part) => (
+							<Fragment key={part.key}>
+								<h3>{part.title}</h3>
+								<ul className="people">
+									{part.group.map((member) => {
+										const who = nameOf(member.user_id);
+										const lastOwner = member.role === "owner" && owners === 1;
+										return (
+											<li key={member.user_id}>
+												<Avatar name={who} size={24} />
+												<span className="team-member-name">
+													{who}
+													{member.user_id.startsWith("acc_") && <Bot size={12} className="quiet" aria-label={t("Agent")} />}
+												</span>
+												<MemberFacts user={member.user_id} workflow={workflow} runners={runners} teammates={teammates} />
+												{member.source === "org" && <span className="quiet">{t("From a linked unit")}</span>}
+												{isOwner && !lastOwner ? (
+													<select className="compact" value={member.role} aria-label={t("Role of {name}", { name: who })} disabled={setRole.isPending} onChange={(event) => void askRole(member.user_id, event.target.value as ListRole)}>
+														<option value="owner">{t("Owner")}</option>
+														<option value="member">{t("Member")}</option>
+													</select>
+												) : (
+													<span className="quiet">{t(member.role === "owner" ? "Owner" : "Member")}</span>
+												)}
+												{isOwner && member.source === "manual" && !lastOwner && member.user_id !== me.user_id && (
+													<button type="button" className="icon-button" aria-label={t("Remove {name}", { name: who })} onClick={() => void askRemove(member.user_id)}>
+														<X size={14} aria-hidden="true" />
+													</button>
+												)}
+											</li>
+										);
+									})}
+								</ul>
+							</Fragment>
+						))}
+					{isOwner && <PersonPicker label={t("Add member")} placeholder={t("Add a person or agent teammate")} exclude={members.map((member) => member.user_id)} disabled={addMember.isPending} onPick={(user) => addMember.mutate(user)} />}
+					{canLeave && (
+						<p>
+							<button type="button" className="ghost small" disabled={leave.isPending} onClick={() => void askLeave()}>
+								<LogOut size={14} aria-hidden="true" />
+								{t("Leave work group")}
+							</button>
+						</p>
+					)}
+				</section>
+			)}
 			{editing && list.data !== undefined && <ListSettings list={list.data} onArchive={() => { setEditing(false); void askArchive(); }} onClose={() => setEditing(false)} onSaved={refresh} />}
 		</div>
 	);
@@ -320,14 +443,14 @@ function ListSettings({ list, onArchive, onClose, onSaved }: { list: TaskList; o
 	});
 	const changed = name.trim() !== list.name || team !== (list.org_unit_id ?? "");
 	return (
-		<Dialog label={t("List settings")} onClose={onClose}>
-			<h2>{t("List settings")}</h2>
+		<Dialog label={t("Work group settings")} onClose={onClose}>
+			<h2>{t("Work group settings")}</h2>
 			<label>
 				{t("Name")}
 				<input value={name} maxLength={200} onChange={(event) => setName(event.target.value)} />
 			</label>
 			<label>
-				{t("Linked team")}
+				{t("Linked unit")}
 				<select value={team} onChange={(event) => setTeam(event.target.value)}>
 					<option value="">{t("Not linked")}</option>
 					{(units.data ?? []).map((unit) => (
@@ -337,12 +460,12 @@ function ListSettings({ list, onArchive, onClose, onSaved }: { list: TaskList; o
 					))}
 				</select>
 			</label>
-			<p className="outcome">{t("Everyone in a linked team joins the list, and leaves it when they leave the team. People you add yourself stay either way.")}</p>
+			<p className="outcome">{t("Everyone in a linked unit joins the work group, and leaves it when they leave the unit. People you add yourself stay either way.")}</p>
 			{save.isError && <p className="inline-error" role="alert">{describe(save.error)}</p>}
 			<div className="dialog-actions">
 				<button type="button" className="ghost danger-text" onClick={onArchive}>
 					<Archive size={14} aria-hidden="true" />
-					{t("Archive list")}
+					{t("Archive work group")}
 				</button>
 				<span className="spacer" />
 				<button type="button" className="ghost" onClick={onClose}>

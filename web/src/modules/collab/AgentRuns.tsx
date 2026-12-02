@@ -32,6 +32,7 @@ export function AgentRuns({ item }: { item: string }) {
 									: run.event?.kind !== undefined && runCause(run.event.kind, name(run.event.actor ?? ""), t)}
 								{(run.hops ?? 0) > 0 && <> · {t("Hand-offs between agents before it: {count}", { count: run.hops! })}</>}
 								{run.problem !== undefined && run.problem !== "" && <> · {run.problem}</>}
+								{run.state === "stopped" && run.stopped_by !== undefined && <> · {t("Stopped by {name}", { name: name(run.stopped_by) })}</>}
 							</div>
 						</li>
 					);

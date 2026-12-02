@@ -61,7 +61,7 @@ for (const width of [390, 1440]) test(`a typed item shows its state, fields and 
 	await expect(page.getByLabel("State")).toHaveText("Accepted");
 	await expect(page.getByText("Presales", { exact: true })).toBeVisible();
 	await expect(page.getByRole("combobox", { name: "Status" })).toHaveCount(0);
-	await expect(page.getByRole("combobox", { name: "Shared list" })).toHaveCount(0);
+	await expect(page.getByRole("combobox", { name: "Team" })).toHaveCount(0);
 	await expect(page.getByText("Add collaborator")).toHaveCount(0);
 
 	// Fields in the type's order, an old version's value read-only, and a save of just what changed.

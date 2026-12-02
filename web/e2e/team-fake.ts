@@ -1,0 +1,389 @@
+import type { Page, Route } from "@playwright/test";
+
+/**
+ * A fake of the routes a team's screens call, behind /api, kept in memory: t10-collab's lists, workflows with stage outputs,
+ * charters, items, hand-offs and questions; t10-agent-control's teammates; t10-automations' intake automations; auth-server's
+ * agent accounts. It applies collab's shape checks on a workflow and on a pass, so a screen that sends what collab would refuse
+ * fails here too. `failNext` makes one route fail once, for a team made part way.
+ */
+
+type Output = { type: string; title?: string; enum?: unknown[] };
+type Outputs = { properties: Record<string, Output>; order: string[]; required: string[] };
+type Stage = { id: string; name: string; holders: string[]; holder?: string; on_changes?: string; guide?: string; skip_when?: string; outputs?: Outputs };
+type Workflow = { list_id: string; version: number; stages: Stage[]; rounds: number; lead: string; auto_start: boolean; updated_by: string; updated_at: string };
+type List = { id: string; name: string; ref?: string; created_by: string; members: { user_id: string; role: string; source: string; holds?: boolean }[]; workflow?: Workflow; charter?: { text: string; by: string; at: string } };
+type Item = { id: string; title: string; list_id?: string; owners: string[]; collaborators: string[]; stage?: string; rounds: number; status: string; version: number; links: { id: string; url: string; title: string; kind: string }[] };
+type Handoff = { id: string; item: string; from_stage?: string; to_stage?: string; result: string; round: number; by: string; to?: string; note: string; output: Record<string, unknown>; at: string };
+type Question = { id: string; item_id: string; asker: string; to: string; first_to: string; question: string; answer?: string; answered_by?: string; state: string; asked_at: string; answered_at?: string };
+type Teammate = { id: string; account: string; agent: string; title: string; state: string; bundle_major: number; created_by: string; created_at: string; updated_at: string; version: number };
+type Automation = { id: string; name: string; agent: string; instruction: string; state: string; trigger: string; event_kinds: string[]; principal: string; notify_user?: string; runs_per_day: number; target?: string };
+
+const now = () => new Date().toISOString();
+let seq = 0;
+const id = (prefix: string) => `${prefix}_${(++seq).toString(36)}${Date.now().toString(36)}`;
+
+export class World {
+	me = "usr_a";
+	role: "admin" | "member" = "admin";
+	people: { user_id: string; display_name: string; agent?: boolean }[] = [
+		{ user_id: "usr_a", display_name: "Ada" },
+		{ user_id: "usr_lead", display_name: "Lena" },
+		{ user_id: "usr_p", display_name: "Pat" },
+	];
+	lists: List[] = [];
+	items: Item[] = [];
+	events: { id: string; item_id: string; actor_user_id: string; kind: string; detail: Record<string, unknown>; at: string }[] = [];
+	handoffs: Handoff[] = [];
+	questions: Question[] = [];
+	teammates: Teammate[] = [];
+	automations: Automation[] = [];
+	intake: Record<string, { user_id: string; everyone: boolean; units: string[]; lists: string[] }> = {};
+	/** Runners connected now, by automation ID. */
+	runners: Record<string, number> = {};
+	/** Agents woken about an item that haven't acted since, by item ID, as collab's single read says. */
+	working: Record<string, { user_id: string; since: string }[]> = {};
+	/** t10-automations' runs on records, as an admin reads them by ref. */
+	runs: { id: string; ref: string; principal: string; state: string; scheduled_for: string; finished_at: string | null; problem?: string; stopped_by?: string; automation_name: string }[] = [];
+	/** Runner keys made, by automation ID. */
+	runnerKeys: Record<string, string> = {};
+	agents = [
+		{ name: "assistant", title: "Assistant", enabled: true, teammates: true },
+		{ name: "coder", title: "Coder", enabled: true, teammates: true, external: true },
+	];
+	/** The next call to a route, by `METHOD pathname-suffix`, fails with 503. */
+	failNext = new Set<string>();
+	/** Every write, for a test to read. */
+	writes: { method: string; path: string; body: unknown }[] = [];
+
+	list(id: string) {
+		return this.lists.find((list) => list.id === id);
+	}
+
+	addList(name: string, owner = this.me): List {
+		const list: List = { id: id("lst"), name, created_by: owner, members: [{ user_id: owner, role: "owner", source: "manual" }] };
+		this.lists.push(list);
+		return list;
+	}
+
+	addItem(title: string, list?: string, owner = this.me): Item {
+		const item: Item = { id: id("wi"), title, list_id: list, owners: [owner], collaborators: [], rounds: 0, status: "todo", version: 1, links: [] };
+		this.items.push(item);
+		return item;
+	}
+
+	event(item: string, actor: string, kind: string, detail: Record<string, unknown>) {
+		this.events.push({ id: id("evt"), item_id: item, actor_user_id: actor, kind, detail, at: now() });
+	}
+
+	/** Moves an item as collab does, keeping a hand-off. */
+	move(item: Item, by: string, to: Stage | undefined, result: string, note: string, output: Record<string, unknown> = {}) {
+		const handoff: Handoff = { id: id("hof"), item: item.id, from_stage: item.stage, to_stage: to?.id, result, round: item.rounds, by, to: to?.holders[0], note, output, at: now() };
+		this.handoffs.push(handoff);
+		if (to === undefined) item.status = "done";
+		else {
+			if (!item.owners.includes(to.holders[0] as string)) item.collaborators = [...new Set([...item.collaborators, ...item.owners])];
+			item.owners = [to.holders[0] as string];
+		}
+		item.stage = to?.id;
+		item.version++;
+		for (const q of this.questions) if (q.item_id === item.id && q.state === "open" && !item.owners.includes(q.asker)) q.state = "closed";
+		this.event(item.id, by, "workflow.moved", { from_stage: handoff.from_stage, to_stage: handoff.to_stage, to: handoff.to, result: result === "started" ? undefined : result, note, handoff_id: handoff.id });
+	}
+
+	itemView(item: Item) {
+		const list = item.list_id === undefined ? undefined : this.list(item.list_id);
+		const wf = list?.workflow;
+		const at = wf?.stages.findIndex((stage) => stage.id === item.stage) ?? -1;
+		const stage = at >= 0 ? wf?.stages[at] : undefined;
+		const next = at >= 0 ? wf?.stages[at + 1] : undefined;
+		const back = wf?.stages.find((each) => each.id === stage?.on_changes);
+		const place =
+			wf === undefined
+				? undefined
+				: {
+						workflow: wf,
+						stage: stage ?? null,
+						rounds: item.rounds,
+						...(stage === undefined ? {} : { pass: next === undefined ? { done: true } : { stage: next.id, name: next.name, to: next.holders[0] } }),
+						...(back === undefined ? {} : { changes: { stage: back.id, name: back.name, to: back.holders[0] } }),
+					};
+		const owner = item.owners.includes(this.me);
+		return {
+			...item,
+			description: "",
+			priority: "normal",
+			due_at: null,
+			creator_id: this.me,
+			created_at: now(),
+			updated_at: now(),
+			can: { edit: true, cancel: owner, claim: false, send: owner, delete: owner, manage_people: owner },
+			pending_offers: [],
+			working: this.working[item.id] ?? [],
+			moves: [],
+			type: "collab.task",
+			fields: {},
+			questions: this.questions.filter((q) => q.item_id === item.id && q.state === "open"),
+			...(place === undefined ? {} : { workflow: place }),
+		};
+	}
+
+	/** Collab's checks on a saved workflow, which answer invalid_workflow. */
+	checkWorkflow(stages: Stage[]): string | undefined {
+		if (stages.length === 0 || stages.length > 12) return "invalid_request";
+		for (const stage of stages) {
+			const outputs = stage.outputs;
+			if (outputs === undefined) continue;
+			const keys = Object.keys(outputs.properties);
+			if (keys.length > 12) return "invalid_workflow";
+			if (keys.some((key) => !/^[a-z][a-z0-9_]{0,62}$/.test(key) || !["string", "integer", "number", "boolean", "link"].includes((outputs.properties[key] as Output).type))) return "invalid_workflow";
+			if ((outputs.required ?? []).some((key) => !keys.includes(key))) return "invalid_workflow";
+		}
+		return undefined;
+	}
+
+	/** Collab's check of a pass's output: each key missing, invalid or unknown. */
+	checkOutput(outputs: Outputs | undefined, output: Record<string, unknown>): Record<string, string> {
+		const problems: Record<string, string> = {};
+		const properties = outputs?.properties ?? {};
+		for (const [key, value] of Object.entries(output)) {
+			const field = properties[key];
+			if (field === undefined) problems[key] = "unknown";
+			else if (field.type === "link" && (typeof value !== "string" || !value.startsWith("https://"))) problems[key] = "invalid";
+			else if (field.enum !== undefined && !field.enum.includes(value)) problems[key] = "invalid";
+		}
+		for (const key of outputs?.required ?? []) if (!(key in output) && problems[key] === undefined) problems[key] = "missing";
+		return problems;
+	}
+}
+
+/** Answers /api from the world. */
+export async function serve(page: Page, world: World) {
+	await page.route("**/auth/session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
+	await page.route("**/api/**", (route) => handle(route, world));
+}
+
+function handle(route: Route, w: World) {
+	const request = route.request();
+	const url = new URL(request.url());
+	const path = url.pathname;
+	const method = request.method();
+	const body = (method === "GET" || method === "DELETE" ? undefined : request.postDataJSON()) as Record<string, any> | undefined;
+	const json = (value: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(value) });
+	const error = (status: number, code: string, message = code) => json({ error: code, message }, status);
+	if (method !== "GET") w.writes.push({ method, path, body });
+	for (const key of w.failNext) {
+		const [m, suffix] = key.split(" ");
+		if (m === method && path.endsWith(suffix as string)) {
+			w.failNext.delete(key);
+			return error(503, "unavailable", "the service is unavailable");
+		}
+	}
+	const me = w.me;
+	const person = (user: string) => w.people.find((p) => p.user_id === user);
+
+	if (path === "/api/me") return json({ user_id: me, display_name: person(me)?.display_name ?? me, sign_in_name: me, active_tenant: "ten_a", tenants: [{ id: "ten_a", name: "Acme", role: w.role }] });
+	if (path === "/api/config")
+		return json({ agents: ["assistant"], profiles: ["chat"], voice: false, account_url: "http://auth.test/account", unavailable_modules: [], modules: ["collab", "agents", "automations"].map((id) => ({ id, api_version: 1, features: [] })) });
+	if (path.endsWith("/notifications")) return json({ notifications: [], cursor: "" });
+
+	// auth-server
+	if (path === "/api/org/ten_a/agent-accounts" && method === "POST") {
+		const account = { user_id: id("acc"), display_name: body?.display_name, manager_user_id: body?.manager_user_id };
+		w.people.push({ user_id: account.user_id, display_name: account.display_name, agent: true });
+		return json(account, 201);
+	}
+	if (path === "/api/org/ten_a/members") return json({ members: w.people.map((p) => ({ user_id: p.user_id, display_name: p.display_name, status: "active", role: p.user_id === me ? w.role : "member", kind: p.agent ? "agent" : "person" })) });
+	if (path.endsWith("/permission-catalog")) return json({ modules: [], unavailable: [] });
+	if (path.endsWith("/roles")) return json({ roles: [] });
+
+	// t10-agent-control
+	if (path === "/api/modules/agents/settings") return json({ default_agent: "assistant", disabled_agents: [], agents: w.agents });
+	if (path === "/api/modules/agents/admin/teammates") {
+		if (method === "POST") {
+			const t: Teammate = { id: id("tm"), account: body?.account, agent: body?.agent, title: body?.title, state: "active", bundle_major: 1, created_by: me, created_at: now(), updated_at: now(), version: 1 };
+			w.teammates.push(t);
+			return json(t, 201);
+		}
+		return json({ teammates: w.teammates });
+	}
+	const teammate = /^\/api\/modules\/agents\/admin\/teammates\/([^/]+)$/.exec(path);
+	if (teammate !== null) {
+		const t = w.teammates.find((each) => each.id === teammate[1]);
+		return t === undefined ? error(404, "not_found") : json({ teammate: t, config: { version: 1, content: {} }, models: [], keep_tools: [] });
+	}
+	if (path === "/api/modules/agents/approvals") return json({ approvals: [] });
+
+	// t10-automations
+	if (path === "/api/modules/automations/admin/automations") {
+		if (method === "POST") {
+			const a: Automation = { id: id("aut"), name: body?.name, agent: body?.agent, instruction: body?.instruction, state: "active", trigger: "event", event_kinds: body?.event_kinds, principal: body?.principal, notify_user: body?.notify_user, runs_per_day: 24, target: body?.target };
+			w.automations.push(a);
+			return json(a, 201);
+		}
+		const principal = url.searchParams.get("principal");
+		return json({ automations: w.automations.filter((a) => principal === null || a.principal === principal), runners: w.runners });
+	}
+	const runnerKey = /^\/api\/modules\/automations\/admin\/automations\/([^/]+)\/runner-key$/.exec(path);
+	if (runnerKey !== null && method === "POST") {
+		const key = `t10rk_${runnerKey[1]}`;
+		w.runnerKeys[runnerKey[1] as string] = key;
+		return json({ key, runner_key: { id: id("rk"), created_by: w.me, created_at: new Date().toISOString(), last_used_at: null, connected: false } });
+	}
+	const automation = /^\/api\/modules\/automations\/admin\/automations\/([^/]+)$/.exec(path);
+	if (automation !== null) {
+		const a = w.automations.find((each) => each.id === automation[1]);
+		if (a === undefined) return error(404, "not_found");
+		if (method === "PATCH") {
+			Object.assign(a, body);
+			return json(a);
+		}
+		return json({ automation: a, firings: [], runner_key: null, runners: [], archive_available: false });
+	}
+	if (path === "/api/modules/automations/automations") return json({ automations: [] });
+	const stopping = path.match(/^\/api\/modules\/automations\/firings\/([^/]+)\/stop$/);
+	if (stopping !== null && method === "POST") {
+		const run = w.runs.find((one) => one.id === stopping[1] && (one.state === "running" || one.state === "claimed"));
+		if (run === undefined) return json({ error: { code: "not_found", message: "no run of yours to stop" } }, 404);
+		Object.assign(run, { state: "stopped", stopped_by: "usr_a", finished_at: now() });
+		return json(run);
+	}
+	if (path === "/api/modules/automations/firings") return json({ firings: w.runs.filter((run) => run.ref === url.searchParams.get("ref")) });
+
+	// t10-collab
+	const c = "/api/modules/collab";
+	if (path === `${c}/people`) return json({ people: w.people.map((p) => ({ ...p, org_unit_id: "" })) });
+	if (path === `${c}/units`) return json({ units: [] });
+	if (path.startsWith(`${c}/offers`)) return json({ offers: [] });
+	const intake = /^\/api\/modules\/collab\/admin\/agents\/([^/]+)\/intake$/.exec(path);
+	if (intake !== null) {
+		const account = intake[1] as string;
+		if (method === "PUT") w.intake[account] = { user_id: account, everyone: body?.everyone ?? false, units: body?.units ?? [], lists: body?.lists ?? [] };
+		return json(w.intake[account] ?? { user_id: account, everyone: false, units: [], lists: [] });
+	}
+	if (path === `${c}/admin/intake-lists`) return json({ lists: w.lists.map((l) => ({ id: l.id, name: l.name, archived: false })) });
+	if (path === `${c}/lists`) {
+		if (method === "POST") {
+			const again = w.lists.find((l) => l.ref !== undefined && l.ref === body?.client_ref && l.created_by === me);
+			if (again !== undefined) return json(again, 201);
+			const list = w.addList(body?.name);
+			list.ref = body?.client_ref;
+			return json(list, 201);
+		}
+		return json({ lists: w.lists.filter((l) => l.members.some((m) => m.user_id === me)).map((l) => ({ ...l, has_workflow: l.workflow !== undefined, counts: { open: w.items.filter((i) => i.list_id === l.id && i.status !== "done").length, unclaimed: 0, members: l.members.length } })) });
+	}
+	const list = /^\/api\/modules\/collab\/lists\/([^/]+)(\/.*)?$/.exec(path);
+	if (list !== null) {
+		const l = w.list(list[1] as string);
+		if (l === undefined) return error(404, "not_found");
+		const rest = list[2] ?? "";
+		const owner = l.members.some((m) => m.user_id === me && m.role === "owner");
+		const member = /^\/members\/(.+)$/.exec(rest);
+		if (member !== null) {
+			if (!owner) return error(403, "forbidden");
+			l.members = l.members.filter((m) => m.user_id !== member[1]);
+			if (method === "PUT") l.members.push({ user_id: member[1] as string, role: body?.role ?? "member", source: "manual" });
+			return route.fulfill({ status: 204 });
+		}
+		if (rest === "/workflow" && method === "PUT") {
+			if (!owner) return error(403, "forbidden");
+			const stages = (body?.stages ?? []) as Stage[];
+			const bad = w.checkWorkflow(stages);
+			if (bad !== undefined) return error(400, bad);
+			for (const stage of stages)
+				for (const holder of stage.holders)
+					if (holder.startsWith("acc_") && !(w.intake[holder]?.everyone || w.intake[holder]?.lists.includes(l.id))) return error(422, "holder_not_accepting");
+			l.workflow = { list_id: l.id, version: (l.workflow?.version ?? 0) + 1, stages: stages.map((s) => ({ ...s, holder: s.holders[0] })), rounds: body?.rounds ?? 3, lead: body?.lead ?? me, auto_start: body?.auto_start ?? false, updated_by: me, updated_at: now() };
+			return json(l.workflow);
+		}
+		if (rest === "/charter") {
+			if (!owner) return error(403, "forbidden");
+			if (method === "DELETE") {
+				delete l.charter;
+				return route.fulfill({ status: 204 });
+			}
+			l.charter = { text: body?.text, by: me, at: now() };
+			return json(l.charter);
+		}
+		if (rest === "") return l.members.some((m) => m.user_id === me) ? json(l) : error(404, "not_found");
+	}
+	if (path === `${c}/work-items`) {
+		if (method === "POST") {
+			const item = w.addItem(body?.title, body?.list_id);
+			const wf = body?.list_id === undefined ? undefined : w.list(body.list_id)?.workflow;
+			if (wf?.auto_start) w.move(item, me, wf.stages[0], "started", "");
+			return json(w.itemView(item), 201);
+		}
+		const view = url.searchParams.get("view");
+		const listId = url.searchParams.get("list");
+		const items = w.items.filter((i) =>
+			view === "asked" ? w.questions.some((q) => q.item_id === i.id && q.to === me && q.state === "open") : view === "list" ? i.list_id === listId : view === "owned" ? i.owners.includes(me) : true,
+		);
+		return json({ items: items.map((i) => w.itemView(i)), next_cursor: "" });
+	}
+	const item = /^\/api\/modules\/collab\/work-items\/([^/]+)(\/.*)?$/.exec(path);
+	if (item !== null) {
+		const i = w.items.find((each) => each.id === item[1]);
+		if (i === undefined) return error(404, "not_found");
+		const rest = item[2] ?? "";
+		if (rest === "") return json(w.itemView(i));
+		if (rest === "/events") return json({ events: w.events.filter((e) => e.item_id === i.id), next_cursor: "" });
+		if (rest === "/comments" && method === "POST") {
+			// A comment wakes the agents it mentions.
+			for (const user of (body?.mentions ?? []) as string[]) if (user.startsWith("acc_")) w.working[i.id] = [{ user_id: user, since: now() }];
+			return json({ id: id("cmt"), author_id: me, body: body?.body, created_at: now() }, 201);
+		}
+		if (rest === "/comments") return json({ comments: [], next_cursor: "" });
+		if (rest === "/handoffs") return json({ handoffs: w.handoffs.filter((h) => h.item === i.id) });
+		if (rest === "/questions") return json({ questions: w.questions.filter((q) => q.item_id === i.id) });
+		if (rest === "/stage" && method === "POST") {
+			const wf = w.list(i.list_id as string)?.workflow as Workflow;
+			const stage = body?.stage === undefined ? wf.stages[0] : wf.stages.find((s) => s.id === body.stage);
+			w.move(i, me, stage, body?.stage === undefined ? "started" : "moved", body?.note ?? "");
+			return json(w.itemView(i));
+		}
+		if (rest === "/advance") {
+			const wf = w.list(i.list_id as string)?.workflow as Workflow;
+			const at = wf.stages.findIndex((s) => s.id === i.stage);
+			const stage = wf.stages[at] as Stage;
+			if (!i.owners.includes(me)) return error(403, "forbidden");
+			if (body?.result === "pass") {
+				const problems = w.checkOutput(stage.outputs, body?.output ?? {});
+				const named = Object.entries(problems).sort().map(([key, why]) => `${key} is ${why}`);
+				if (named.length > 0) return json({ error: "output_invalid", message: `the output doesn't do for this stage: ${named.join(", ")}`, fields: problems }, 400);
+				// As collab stores it: a link as {url}, and once in the item's links.
+				const output: Record<string, unknown> = {};
+				for (const [key, value] of Object.entries(body?.output ?? {})) {
+					if (stage.outputs?.properties[key]?.type !== "link") {
+						output[key] = value;
+						continue;
+					}
+					output[key] = { url: value };
+					if (!i.links.some((link) => link.url === value)) i.links.push({ id: id("lnk"), url: value as string, title: stage.outputs.properties[key]?.title ?? "", kind: "pull_request" });
+				}
+				w.move(i, me, wf.stages[at + 1], "pass", body?.note ?? "", output);
+			} else {
+				i.rounds++;
+				w.move(i, me, wf.stages.find((s) => s.id === stage.on_changes), "changes", body?.note ?? "");
+			}
+			return json(w.itemView(i));
+		}
+	}
+	const question = /^\/api\/modules\/collab\/questions\/([^/]+)(\/answer)?$/.exec(path);
+	if (question !== null) {
+		const q = w.questions.find((each) => each.id === question[1]);
+		if (q === undefined) return error(404, "not_found");
+		if (question[2] === "/answer") {
+			if (q.to !== me) return error(403, "forbidden");
+			if (q.state !== "open") return error(409, "not_open");
+			Object.assign(q, { state: "answered", answer: body?.answer, answered_by: me, answered_at: now() });
+			w.event(q.item_id, me, "question.answered", { question_id: q.id, asker: q.asker, to: q.to });
+			return json(q);
+		}
+		if (q.asker !== me) return error(403, "forbidden");
+		q.state = "withdrawn";
+		return json(q);
+	}
+	if (path.startsWith("/api/modules/")) return json({ items: [], people: [], units: [], lists: [], proposals: [], entries: [], runs: [], firings: [] });
+	const rpc = request.headers()["agent-method"];
+	return json({ jsonrpc: "2.0", id: 1, result: rpc === "session.list" ? { sessions: [] } : rpc === "agents.list" ? { agents: [{ name: "assistant" }] } : {} });
+}

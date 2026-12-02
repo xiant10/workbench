@@ -1,0 +1,130 @@
+/* A team's work in one look (team.tsx): stage chips on task rows, the board, the team page's head and tabs, and the task's hand-off. */
+
+/* Where a task stands: its route as dots, then its stage. */
+.stage-chip { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 0.12rem 0.55rem 0.12rem 0.45rem; white-space: nowrap; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; }
+.stage-chip-steps { display: inline-flex; gap: 2px; }
+.stage-chip-steps i { width: 5px; height: 5px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.stage-chip-steps i.passed { background: color-mix(in srgb, var(--accent) 65%, transparent); }
+.stage-chip-steps i.here { background: var(--accent); width: 10px; border-radius: 3px; }
+.stage-chip-list { color: var(--muted); font-weight: 500; }
+.stage-chip-back { display: inline-flex; align-items: center; gap: 0.15rem; font-size: 0.72rem; font-weight: 600; color: var(--warn); }
+
+/* The team page's head: name, what it is, and who's on it. */
+.team-head { display: flex; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
+.team-head-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.team-head-main h1 { margin: 0; display: flex; align-items: center; gap: 0.6rem; }
+.team-kind { font-size: 0.72rem; font-weight: 650; letter-spacing: 0.03em; text-transform: uppercase; color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 0.1rem 0.45rem; }
+.team-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 1rem; font-size: 0.85rem; color: var(--muted); }
+.team-facts > span { display: inline-flex; align-items: center; gap: 0.3rem; }
+.team-people { display: inline-flex; align-items: center; }
+.team-people > span { margin-left: -6px; border: 2px solid var(--bg, var(--surface)); border-radius: 50%; display: inline-flex; }
+.team-people > span:first-child { margin-left: 0; }
+.team-charter-line { margin: 0; font-size: 0.88rem; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 60rem; }
+.team-tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--line); margin: 0.5rem 0 1rem; overflow-x: auto; }
+.team-tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); font-weight: 550; padding: 0.55rem 0.8rem; min-height: 0; display: inline-flex; align-items: center; gap: 0.35rem; white-space: nowrap; }
+.team-tabs button:hover { color: var(--text); background: none; }
+.team-tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+.team-tabs .board-count { margin-left: 0.1rem; }
+
+/* The board: one column per stage, in the route's order. */
+.board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(11.5rem, 1fr); gap: 0.75rem; overflow-x: auto; padding-bottom: 0.5rem; align-items: start; }
+.board-column { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; padding: 0.6rem; border-radius: 12px; background: var(--sunken); }
+.board-column.off { background: transparent; border: 1px dashed var(--line-strong); }
+.board-column.drop { outline: 2px dashed var(--accent); outline-offset: -2px; background: var(--accent-soft); }
+.board-card[draggable="true"] { cursor: grab; }
+.board-column-head { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.1rem 0.2rem 0.2rem; }
+.board-column-title { display: flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; }
+.board-count { font-size: 0.72rem; font-weight: 650; color: var(--muted); background: var(--surface); border-radius: 999px; padding: 0 0.45rem; min-width: 1.3rem; text-align: center; }
+.board-holders { display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; font-size: 0.78rem; color: var(--muted); }
+.board-holder { display: inline-flex; align-items: center; gap: 0.25rem; }
+.board-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; min-height: 2.5rem; }
+.board-card { display: flex; flex-direction: column; gap: 0.45rem; padding: 0.6rem 0.7rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: var(--shadow-sm); }
+.board-card:hover { border-color: var(--line-strong); }
+.board-card-title { color: var(--text); font-weight: 550; font-size: 0.9rem; line-height: 1.35; text-decoration: none; }
+.board-card-title:hover { color: var(--accent); }
+.board-card-meta { display: flex; align-items: center; gap: 0.4rem; font-size: 0.75rem; }
+.board-card-meta .spacer { flex: 1; }
+.board-card-owner { display: inline-flex; align-items: center; gap: 0.15rem; color: var(--muted); }
+.board-start { align-self: flex-start; display: inline-flex; align-items: center; gap: 0.3rem; }
+.board-empty { font-size: 0.8rem; color: var(--muted); text-align: center; padding: 0.6rem 0; }
+
+/* On a task: what the last stage handed on, and what's happening now. */
+.task-handoff { display: flex; flex-direction: column; gap: 0.45rem; margin-top: 0.6rem; padding: 0.7rem 0.85rem; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
+.task-handoff.changes { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn-soft) 55%, var(--surface)); }
+.task-handoff-head { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; font-size: 0.85rem; }
+.task-handoff-head .quiet { font-size: 0.8rem; }
+.task-handoff .handoff-result { margin: 0; padding-left: 0; border-left: 0; display: flex; flex-direction: column; gap: 0.45rem; }
+.task-handoff .handoff-output { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.25rem 1rem; margin: 0; font-size: 0.86rem; }
+.task-handoff .handoff-output > div { display: contents; }
+.task-handoff .handoff-output dt { color: var(--muted); }
+.task-handoff .handoff-output dd { margin: 0; overflow-wrap: anywhere; }
+.task-earlier .handoff-output { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 1rem; margin: 0; font-size: 0.84rem; }
+.task-earlier .handoff-output > div { display: contents; }
+.task-earlier .handoff-output dd { margin: 0; }
+.task-now { display: flex; align-items: center; gap: 0.45rem; font-size: 0.88rem; margin: 0.15rem 0 0; }
+.task-now .spin { color: var(--accent); }
+.task-earlier summary { cursor: pointer; font-size: 0.82rem; color: var(--muted); margin-top: 0.4rem; }
+.task-earlier > div { margin-top: 0.4rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.task-earlier h4 { margin: 0; font-size: 0.8rem; color: var(--muted); font-weight: 600; }
+
+/* The People tab: people, then agent teammates, each with what they do on the team. */
+.team-members h3 { margin: 0.4rem 0 0.3rem; font-size: 0.8rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.team-members .people li { flex-wrap: wrap; row-gap: 0.25rem; }
+.team-member-name { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 8rem; }
+.member-facts { flex: 1; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; }
+.member-fact { display: inline-flex; align-items: center; gap: 0.2rem; font-size: 0.74rem; font-weight: 550; color: var(--muted); background: var(--sunken); border-radius: 6px; padding: 0.08rem 0.45rem; text-decoration: none; }
+.member-fact.stage { color: var(--accent); background: var(--accent-soft); }
+.member-fact.ok { color: var(--ok); background: var(--ok-soft); }
+.member-fact.warn { color: var(--warn); background: var(--warn-soft); }
+.member-fact.link { color: var(--text); border: 1px solid var(--line); background: var(--surface); }
+.member-fact.link:hover { border-color: var(--accent); color: var(--accent); }
+
+/* The task's stage in place of its status. */
+.stage-field { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; font-size: 0.85rem; }
+.stage-field > span:first-child { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.stage-field .quiet { font-size: 0.76rem; line-height: 1.35; }
+
+/* A task's history as a timeline: each event under its actor, a workflow move with what it handed on. */
+.timeline { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; }
+.timeline-entry { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 0.6rem; padding: 0 0 0.85rem; }
+.timeline-entry::before { content: ""; position: absolute; left: 10.5px; top: 24px; bottom: 0; width: 1px; background: var(--line); }
+.timeline-entry:last-child::before { display: none; }
+.timeline-dot { display: inline-flex; }
+.timeline-body { min-width: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.timeline-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.35rem; font-size: 0.85rem; color: var(--text); }
+.timeline-what { color: var(--muted); }
+.timeline-when { margin-left: auto; font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+.timeline .handoff-result, .timeline .move-result { margin: 0; padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--surface); font-size: 0.85rem; }
+.timeline-entry.changes .handoff-result { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn-soft) 50%, var(--surface)); }
+.timeline .handoff-output { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 1rem; margin: 0.35rem 0 0; }
+.timeline .handoff-output > div { display: contents; }
+.timeline .handoff-output dt { color: var(--muted); }
+.timeline .handoff-output dd { margin: 0; overflow-wrap: anywhere; }
+
+/* What an agent teammate holding a task is doing (agentWork.tsx): a badge on its card, a row on its task. */
+.agent-work { display: inline-flex; align-items: center; gap: 0.2rem; font-size: 0.7rem; font-weight: 600; border-radius: 6px; padding: 0.05rem 0.4rem; white-space: nowrap; color: var(--muted); background: var(--sunken); }
+.agent-work.busy { color: var(--accent); background: var(--accent-soft); }
+.agent-work.warn { color: var(--warn); background: var(--warn-soft); }
+.board-card.stuck { border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
+.board-card.mine { border-left: 3px solid var(--accent); }
+.agent-work-row { display: flex; align-items: flex-start; gap: 0.55rem; margin-top: 0.6rem; padding: 0.6rem 0.8rem; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-size: 0.86rem; }
+.agent-work-row > svg { flex: none; margin-top: 0.15rem; color: var(--accent); }
+.agent-work-row.warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn-soft) 55%, var(--surface)); }
+.agent-work-row.warn > svg { color: var(--warn); }
+.agent-work-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.2rem; }
+.agent-work-main .quiet { font-size: 0.8rem; }
+.agent-work-row .row-actions { flex: none; display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.agent-nudge { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.4rem; }
+.agent-nudge label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.82rem; }
+
+/* Above the board: what needs a person now. */
+.board-attention { margin: 0 0 0.75rem; padding: 0.55rem 0.8rem; display: flex; flex-direction: column; gap: 0.35rem; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--line)); background: color-mix(in srgb, var(--warn-soft) 45%, var(--surface)); font-size: 0.86rem; }
+.board-attention h3 { margin: 0; font-size: 0.8rem; font-weight: 650; color: var(--warn); display: flex; align-items: center; gap: 0.35rem; }
+.board-attention ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.board-attention li { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.board-attention li .quiet { font-size: 0.8rem; }
+
+/* The teammate page: what it holds now. */
+.agent-holds { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; }
+.agent-holds li { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: 0.88rem; }
+.agent-work-row .agent-stop { color: var(--danger); }
