@@ -1,7 +1,7 @@
 import type { Page, Route } from "@playwright/test";
 
 /**
- * A fake of the routes a team's screens call, behind /api, kept in memory: t10-collab's lists, workflows with stage outputs,
+ * A fake of the routes a team's screens call, behind /api, kept in memory: t10-collab's work groups, workflows with stage outputs,
  * charters, items, hand-offs and questions; t10-agent-control's teammates; t10-automations' intake automations; auth-server's
  * agent accounts. It applies collab's shape checks on a workflow and on a pass, so a screen that sends what collab would refuse
  * fails here too. `failNext` makes one route fail once, for a team made part way.
@@ -10,9 +10,9 @@ import type { Page, Route } from "@playwright/test";
 type Output = { type: string; title?: string; enum?: unknown[] };
 type Outputs = { properties: Record<string, Output>; order: string[]; required: string[] };
 type Stage = { id: string; name: string; holders: string[]; holder?: string; on_changes?: string; guide?: string; skip_when?: string; outputs?: Outputs };
-type Workflow = { list_id: string; version: number; stages: Stage[]; rounds: number; lead: string; auto_start: boolean; updated_by: string; updated_at: string };
+type Workflow = { work_group_id: string; version: number; stages: Stage[]; rounds: number; lead: string; auto_start: boolean; updated_by: string; updated_at: string };
 type List = { id: string; name: string; ref?: string; created_by: string; members: { user_id: string; role: string; source: string; holds?: boolean }[]; workflow?: Workflow; charter?: { text: string; by: string; at: string } };
-type Item = { id: string; title: string; list_id?: string; owners: string[]; collaborators: string[]; stage?: string; rounds: number; status: string; version: number; links: { id: string; url: string; title: string; kind: string }[] };
+type Item = { id: string; title: string; work_group_id?: string; owners: string[]; collaborators: string[]; stage?: string; rounds: number; status: string; version: number; links: { id: string; url: string; title: string; kind: string }[] };
 type Handoff = { id: string; item: string; from_stage?: string; to_stage?: string; result: string; round: number; by: string; to?: string; note: string; output: Record<string, unknown>; at: string };
 type Question = { id: string; item_id: string; asker: string; to: string; first_to: string; question: string; answer?: string; answered_by?: string; state: string; asked_at: string; answered_at?: string };
 type Teammate = { id: string; account: string; agent: string; title: string; state: string; bundle_major: number; created_by: string; created_at: string; updated_at: string; version: number };
@@ -37,7 +37,7 @@ export class World {
 	questions: Question[] = [];
 	teammates: Teammate[] = [];
 	automations: Automation[] = [];
-	intake: Record<string, { user_id: string; everyone: boolean; units: string[]; lists: string[] }> = {};
+	intake: Record<string, { user_id: string; everyone: boolean; units: string[]; work_groups: string[] }> = {};
 	/** Runners connected now, by automation ID. */
 	runners: Record<string, number> = {};
 	/** Agents woken about an item that haven't acted since, by item ID, as collab's single read says. */
@@ -66,7 +66,7 @@ export class World {
 	}
 
 	addItem(title: string, list?: string, owner = this.me): Item {
-		const item: Item = { id: id("wi"), title, list_id: list, owners: [owner], collaborators: [], rounds: 0, status: "todo", version: 1, links: [] };
+		const item: Item = { id: id("wi"), title, work_group_id: list, owners: [owner], collaborators: [], rounds: 0, status: "todo", version: 1, links: [] };
 		this.items.push(item);
 		return item;
 	}
@@ -91,7 +91,7 @@ export class World {
 	}
 
 	itemView(item: Item) {
-		const list = item.list_id === undefined ? undefined : this.list(item.list_id);
+		const list = item.work_group_id === undefined ? undefined : this.list(item.work_group_id);
 		const wf = list?.workflow;
 		const at = wf?.stages.findIndex((stage) => stage.id === item.stage) ?? -1;
 		const stage = at >= 0 ? wf?.stages[at] : undefined;
@@ -254,14 +254,19 @@ function handle(route: Route, w: World) {
 	if (path === `${c}/people`) return json({ people: w.people.map((p) => ({ ...p, org_unit_id: "" })) });
 	if (path === `${c}/units`) return json({ units: [] });
 	if (path.startsWith(`${c}/offers`)) return json({ offers: [] });
+	// Workbench uses only the new names: collab still reads the old ones until remove-list-aliases, but a call here that
+	// sends one is a rename this change missed.
+	const old = /\/lists?(\/|$)|intake-lists/.test(path) || url.searchParams.has("list") || url.searchParams.get("view") === "list" ||
+		(body !== undefined && body !== null && ["list_id", "lists"].some((key) => key in body));
+	if (path.startsWith(c) && old) return error(400, "old_name");
 	const intake = /^\/api\/modules\/collab\/admin\/agents\/([^/]+)\/intake$/.exec(path);
 	if (intake !== null) {
 		const account = intake[1] as string;
-		if (method === "PUT") w.intake[account] = { user_id: account, everyone: body?.everyone ?? false, units: body?.units ?? [], lists: body?.lists ?? [] };
-		return json(w.intake[account] ?? { user_id: account, everyone: false, units: [], lists: [] });
+		if (method === "PUT") w.intake[account] = { user_id: account, everyone: body?.everyone ?? false, units: body?.units ?? [], work_groups: body?.work_groups ?? [] };
+		return json(w.intake[account] ?? { user_id: account, everyone: false, units: [], work_groups: [] });
 	}
-	if (path === `${c}/admin/intake-lists`) return json({ lists: w.lists.map((l) => ({ id: l.id, name: l.name, archived: false })) });
-	if (path === `${c}/lists`) {
+	if (path === `${c}/admin/intake-work-groups`) return json({ work_groups: w.lists.map((l) => ({ id: l.id, name: l.name, archived: false })) });
+	if (path === `${c}/work-groups`) {
 		if (method === "POST") {
 			const again = w.lists.find((l) => l.ref !== undefined && l.ref === body?.client_ref && l.created_by === me);
 			if (again !== undefined) return json(again, 201);
@@ -269,9 +274,9 @@ function handle(route: Route, w: World) {
 			list.ref = body?.client_ref;
 			return json(list, 201);
 		}
-		return json({ lists: w.lists.filter((l) => l.members.some((m) => m.user_id === me)).map((l) => ({ ...l, has_workflow: l.workflow !== undefined, counts: { open: w.items.filter((i) => i.list_id === l.id && i.status !== "done").length, unclaimed: 0, members: l.members.length } })) });
+		return json({ work_groups: w.lists.filter((l) => l.members.some((m) => m.user_id === me)).map((l) => ({ ...l, has_workflow: l.workflow !== undefined, counts: { open: w.items.filter((i) => i.work_group_id === l.id && i.status !== "done").length, unclaimed: 0, members: l.members.length } })) });
 	}
-	const list = /^\/api\/modules\/collab\/lists\/([^/]+)(\/.*)?$/.exec(path);
+	const list = /^\/api\/modules\/collab\/work-groups\/([^/]+)(\/.*)?$/.exec(path);
 	if (list !== null) {
 		const l = w.list(list[1] as string);
 		if (l === undefined) return error(404, "not_found");
@@ -291,8 +296,8 @@ function handle(route: Route, w: World) {
 			if (bad !== undefined) return error(400, bad);
 			for (const stage of stages)
 				for (const holder of stage.holders)
-					if (holder.startsWith("acc_") && !(w.intake[holder]?.everyone || w.intake[holder]?.lists.includes(l.id))) return error(422, "holder_not_accepting");
-			l.workflow = { list_id: l.id, version: (l.workflow?.version ?? 0) + 1, stages: stages.map((s) => ({ ...s, holder: s.holders[0] })), rounds: body?.rounds ?? 3, lead: body?.lead ?? me, auto_start: body?.auto_start ?? false, updated_by: me, updated_at: now() };
+					if (holder.startsWith("acc_") && !(w.intake[holder]?.everyone || w.intake[holder]?.work_groups.includes(l.id))) return error(422, "holder_not_accepting");
+			l.workflow = { work_group_id: l.id, version: (l.workflow?.version ?? 0) + 1, stages: stages.map((s) => ({ ...s, holder: s.holders[0] })), rounds: body?.rounds ?? 3, lead: body?.lead ?? me, auto_start: body?.auto_start ?? false, updated_by: me, updated_at: now() };
 			return json(l.workflow);
 		}
 		if (rest === "/charter") {
@@ -308,15 +313,15 @@ function handle(route: Route, w: World) {
 	}
 	if (path === `${c}/work-items`) {
 		if (method === "POST") {
-			const item = w.addItem(body?.title, body?.list_id);
-			const wf = body?.list_id === undefined ? undefined : w.list(body.list_id)?.workflow;
+			const item = w.addItem(body?.title, body?.work_group_id);
+			const wf = body?.work_group_id === undefined ? undefined : w.list(body.work_group_id)?.workflow;
 			if (wf?.auto_start) w.move(item, me, wf.stages[0], "started", "");
 			return json(w.itemView(item), 201);
 		}
 		const view = url.searchParams.get("view");
-		const listId = url.searchParams.get("list");
+		const listId = url.searchParams.get("work_group");
 		const items = w.items.filter((i) =>
-			view === "asked" ? w.questions.some((q) => q.item_id === i.id && q.to === me && q.state === "open") : view === "list" ? i.list_id === listId : view === "owned" ? i.owners.includes(me) : true,
+			view === "asked" ? w.questions.some((q) => q.item_id === i.id && q.to === me && q.state === "open") : view === "work_group" ? i.work_group_id === listId : view === "owned" ? i.owners.includes(me) : true,
 		);
 		return json({ items: items.map((i) => w.itemView(i)), next_cursor: "" });
 	}
@@ -336,13 +341,13 @@ function handle(route: Route, w: World) {
 		if (rest === "/handoffs") return json({ handoffs: w.handoffs.filter((h) => h.item === i.id) });
 		if (rest === "/questions") return json({ questions: w.questions.filter((q) => q.item_id === i.id) });
 		if (rest === "/stage" && method === "POST") {
-			const wf = w.list(i.list_id as string)?.workflow as Workflow;
+			const wf = w.list(i.work_group_id as string)?.workflow as Workflow;
 			const stage = body?.stage === undefined ? wf.stages[0] : wf.stages.find((s) => s.id === body.stage);
 			w.move(i, me, stage, body?.stage === undefined ? "started" : "moved", body?.note ?? "");
 			return json(w.itemView(i));
 		}
 		if (rest === "/advance") {
-			const wf = w.list(i.list_id as string)?.workflow as Workflow;
+			const wf = w.list(i.work_group_id as string)?.workflow as Workflow;
 			const at = wf.stages.findIndex((s) => s.id === i.stage);
 			const stage = wf.stages[at] as Stage;
 			if (!i.owners.includes(me)) return error(403, "forbidden");
@@ -383,7 +388,7 @@ function handle(route: Route, w: World) {
 		q.state = "withdrawn";
 		return json(q);
 	}
-	if (path.startsWith("/api/modules/")) return json({ items: [], people: [], units: [], lists: [], proposals: [], entries: [], runs: [], firings: [] });
+	if (path.startsWith("/api/modules/")) return json({ items: [], people: [], units: [], work_groups: [], proposals: [], entries: [], runs: [], firings: [] });
 	const rpc = request.headers()["agent-method"];
 	return json({ jsonrpc: "2.0", id: 1, result: rpc === "session.list" ? { sessions: [] } : rpc === "agents.list" ? { agents: [{ name: "assistant" }] } : {} });
 }

@@ -9,7 +9,7 @@ import { useI18n } from "../../lib/i18n.tsx";
 import { LoadMore, usePaged } from "../../lib/paged.tsx";
 import { Avatar, Dialog, Empty, Skeleton, useFeedback } from "../../lib/ui.tsx";
 import { useRefreshSessions, useWorkspace } from "../../shell/workspace.ts";
-import { addCollaborator, addComment, type Can, claimItem, deleteItem, dueDay, getItem, getList, type Item, commentsPage, eventsPage, listsPage, removeCollaborator, setItemList, updateItem, workItemPrompt, workItemRef } from "./api.ts";
+import { addCollaborator, addComment, type Can, claimItem, deleteItem, dueDay, getItem, getWorkGroup, type Item, commentsPage, eventsPage, workGroupsPage, removeCollaborator, setItemWorkGroup, updateItem, workItemPrompt, workItemRef } from "./api.ts";
 import { AgentRuns } from "./AgentRuns.tsx";
 import { CommentBox } from "./CommentBox.tsx";
 import { eventLabel, eventKey } from "./events.ts";
@@ -122,7 +122,7 @@ function TaskEditor({ item }: { item: Item }) {
 	const stateful = item.state !== undefined && item.state !== "";
 	// Only its participants read it, so it never goes on a list or takes collaborators.
 	const participants = item.visibility === "participants";
-	const list = useQuery({ queryKey: ["list", item.list_id], queryFn: () => getList(item.list_id as string), enabled: item.list_id !== undefined && item.list_id !== "", retry: false, staleTime: 60_000 });
+	const list = useQuery({ queryKey: ["work-group", item.work_group_id], queryFn: () => getWorkGroup(item.work_group_id as string), enabled: item.work_group_id !== undefined && item.work_group_id !== "", retry: false, staleTime: 60_000 });
 	const comments = usePaged(["comments", item.id], (cursor) => commentsPage(item.id, cursor), { refetchInterval: POLL_MS });
 	const events = usePaged(["events", item.id], (cursor) => eventsPage(item.id, cursor), { refetchInterval: POLL_MS });
 	const handoffs = useHandoffs(item);
@@ -184,7 +184,7 @@ function TaskEditor({ item }: { item: Item }) {
 		onSuccess: () => {
 			void client.invalidateQueries({ queryKey: ["items"] });
 			toast(t("Task deleted"));
-			navigate(path(list.data === undefined ? "tasks" : `teams/${list.data.id}`));
+			navigate(path(list.data === undefined ? "tasks" : `work-groups/${list.data.id}`));
 		},
 		onError: (error) => toast(describe(error)),
 	});
@@ -220,7 +220,7 @@ function TaskEditor({ item }: { item: Item }) {
 		<div className="page wide">
 			<header className="task-bar">
 				{/* A list item goes back to its list, if this person is on it. */}
-				<Link className="crumb" to={path(list.data === undefined ? "tasks" : `teams/${list.data.id}`)}>
+				<Link className="crumb" to={path(list.data === undefined ? "tasks" : `work-groups/${list.data.id}`)}>
 					<ChevronLeft size={16} aria-hidden="true" />
 					{list.data === undefined ? t("Tasks") : list.data.name}
 				</Link>
@@ -395,7 +395,7 @@ function TaskEditor({ item }: { item: Item }) {
 					{!participants && <TaskListPicker item={item} isOwner={isOwner} current={list.data?.name} />}
 					<div className="side-group">
 						<h2>{t("Owners")}</h2>
-						{item.owners.length === 0 && <p className="quiet">{t(item.list_id ? "Open for anyone on this work group" : "Unowned")}</p>}
+						{item.owners.length === 0 && <p className="quiet">{t(item.work_group_id ? "Open for anyone on this work group" : "Unowned")}</p>}
 						{can.claim && (
 							<button type="button" className="primary wide" disabled={claim.isPending} onClick={() => claim.mutate()}>
 								<Hand size={14} aria-hidden="true" />
@@ -536,9 +536,9 @@ function TaskListPicker({ item, isOwner, current }: { item: Item; isOwner: boole
 	const client = useQueryClient();
 	const closed = item.status === "done" || item.status === "cancelled";
 	const editable = isOwner && !closed;
-	const lists = useQuery({ queryKey: ["lists", "pick"], queryFn: () => listsPage(""), enabled: editable, staleTime: 60_000 });
+	const lists = useQuery({ queryKey: ["work-groups", "pick"], queryFn: () => workGroupsPage(""), enabled: editable, staleTime: 60_000 });
 	const move = useMutation({
-		mutationFn: (list: string) => setItemList(item.id, list),
+		mutationFn: (list: string) => setItemWorkGroup(item.id, list),
 		onSuccess: () => {
 			void client.invalidateQueries({ queryKey: ["item", item.id] });
 			void client.invalidateQueries({ queryKey: ["items"] });
@@ -552,13 +552,13 @@ function TaskListPicker({ item, isOwner, current }: { item: Item; isOwner: boole
 		<div className="side-group">
 			<h2>{t("Work group")}</h2>
 			<select
-				value={item.list_id ?? ""}
+				value={item.work_group_id ?? ""}
 				aria-label={t("Work group")}
 				disabled={move.isPending || lists.isPending}
 				onChange={(event) => move.mutate(event.target.value)}
 			>
 				<option value="">{t("Not on a work group")}</option>
-				{item.list_id !== undefined && item.list_id !== "" && !options.some((each) => each.id === item.list_id) && <option value={item.list_id}>{current ?? item.list_id}</option>}
+				{item.work_group_id !== undefined && item.work_group_id !== "" && !options.some((each) => each.id === item.work_group_id) && <option value={item.work_group_id}>{current ?? item.work_group_id}</option>}
 				{options.map((each) => (
 					<option key={each.id} value={each.id}>
 						{each.name}

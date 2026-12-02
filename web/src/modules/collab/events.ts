@@ -18,13 +18,13 @@ const EVENTS: Record<string, string> = {
 	"comment.added": "Added a comment",
 	"link.added": "Added a link",
 	"link.removed": "Removed a link",
-	"list.created": "Created a work group",
-	"list.linked": "Linked a work group to a unit",
-	"list.member_set": "Changed a work group's members",
-	"list.member_removed": "Removed a work group member",
-	"list.unit_deleted": "A linked unit was deleted",
-	"list.members_departed": "Members left the tenant",
-	"list.owner_assigned": "Gave the work group a new owner",
+	"work_group.created": "Created a work group",
+	"work_group.linked": "Linked a work group to a unit",
+	"work_group.member_set": "Changed a work group's members",
+	"work_group.member_removed": "Removed a work group member",
+	"work_group.unit_deleted": "A linked unit was deleted",
+	"work_group.members_departed": "Members left the tenant",
+	"work_group.owner_assigned": "Gave the work group a new owner",
 	"settings.changed": "Changed task visibility",
 	"workflow.moved": "Put it at a stage of the workflow",
 	"workflow.moved.pass": "Passed a stage",
@@ -34,13 +34,13 @@ const EVENTS: Record<string, string> = {
 	"workflow.moved.skip": "Passed it over a stage",
 	"workflow.moved.auto": "Started it on the workflow",
 	"workflow.left": "It left the workflow: its stage was removed",
-	"workflow.left.list_changed": "It left the workflow: it moved off the work group",
-	"item.list_changed": "Moved it to another work group",
+	"workflow.left.work_group_changed": "It left the workflow: it moved off the work group",
+	"item.work_group_changed": "Moved it to another work group",
 	"item.state_changed": "Moved it",
-	"list.holder_named": "Named you a holder on a work group's workflow",
-	"list.holding_changed": "Changed whether they take a work group's workflow tasks",
-	"list.workflow_changed": "Changed a work group's workflow",
-	"list.workflow_removed": "Removed a work group's workflow",
+	"work_group.holder_named": "Named you a holder on a work group's workflow",
+	"work_group.holding_changed": "Changed whether they take a work group's workflow tasks",
+	"work_group.workflow_changed": "Changed a work group's workflow",
+	"work_group.workflow_removed": "Removed a work group's workflow",
 };
 
 export function eventLabel(kind: string): string {
@@ -49,7 +49,7 @@ export function eventLabel(kind: string): string {
 
 /** A workflow move reads by its result: passed, skipped, sent back, finished, started as it was made, or to the lead past its rounds. */
 export function eventKey(event: { kind: string; detail: Record<string, unknown> }): string {
-	if (event.kind === "workflow.left" && event.detail.reason === "list_changed") return "workflow.left.list_changed";
+	if (event.kind === "workflow.left" && event.detail.reason === "work_group_changed") return "workflow.left.work_group_changed";
 	if (event.kind !== "workflow.moved") return event.kind;
 	if (event.detail.done === true) return "workflow.moved.done";
 	if (event.detail.reason === "auto_start") return "workflow.moved.auto";
@@ -71,7 +71,7 @@ export function runCause(kind: string, name: string, t: (text: string, vars?: Re
 			return t("{name} declined what it sent", { name });
 		case "work.commented":
 			return t("Comment by {name}", { name });
-		case "list.item_added":
+		case "work_group.item_added":
 			return t("{name} added a task to its work group", { name });
 		default:
 			return kind;

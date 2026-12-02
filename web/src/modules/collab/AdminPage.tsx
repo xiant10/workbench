@@ -5,7 +5,7 @@ import { useI18n } from "../../lib/i18n.tsx";
 import { LoadMore, usePaged } from "../../lib/paged.tsx";
 import { Empty, Skeleton, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { type QueuedItem, type QueuedList, queuedItemsPage, queuedListsPage, reassignItem, setListOwner } from "./api.ts";
+import { type QueuedItem, type QueuedWorkGroup, queuedItemsPage, queuedWorkGroupsPage, reassignItem, setWorkGroupOwner } from "./api.ts";
 import { ManagerVisibility } from "./ManagerVisibility.tsx";
 import { PersonPicker } from "./PersonPicker.tsx";
 import { usePeople } from "./usePeople.ts";
@@ -15,7 +15,7 @@ const ITEM_REASONS: Record<QueuedItem["reason"], string> = {
 	owner_suspended: "Every owner is suspended",
 };
 
-const LIST_REASONS: Record<QueuedList["reason"], string> = {
+const LIST_REASONS: Record<QueuedWorkGroup["reason"], string> = {
 	no_active_owner: "Nobody active can manage it",
 	no_active_members: "It has open tasks and nobody active is on it",
 };
@@ -31,7 +31,7 @@ export function AdminPage() {
 	const { name } = usePeople();
 	const client = useQueryClient();
 	const items = usePaged(["collab-queue", tenant, "items"], queuedItemsPage, { gcTime: 0 });
-	const lists = usePaged(["collab-queue", tenant, "lists"], queuedListsPage, { gcTime: 0 });
+	const lists = usePaged(["collab-queue", tenant, "work-groups"], queuedWorkGroupsPage, { gcTime: 0 });
 	const refresh = () => void client.invalidateQueries({ queryKey: ["collab-queue", tenant] });
 	const reassign = useMutation({
 		mutationFn: ({ id, to }: { id: string; to: string }) => reassignItem(id, to),
@@ -42,7 +42,7 @@ export function AdminPage() {
 		onError: (error) => toast(describe(error)),
 	});
 	const owner = useMutation({
-		mutationFn: ({ id, to }: { id: string; to: string }) => setListOwner(id, to),
+		mutationFn: ({ id, to }: { id: string; to: string }) => setWorkGroupOwner(id, to),
 		onSuccess: (_, { to }) => {
 			toast(t("{name} owns the work group now.", { name: name(to) }));
 			refresh();

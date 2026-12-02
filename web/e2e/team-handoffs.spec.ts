@@ -7,7 +7,7 @@ function team(w: World) {
 	const list = w.addList("Payments");
 	list.members.push({ user_id: "usr_p", role: "member", source: "manual" });
 	list.workflow = {
-		list_id: list.id, version: 1, rounds: 3, lead: "usr_a", auto_start: false, updated_by: "usr_a", updated_at: new Date().toISOString(),
+		work_group_id: list.id, version: 1, rounds: 3, lead: "usr_a", auto_start: false, updated_by: "usr_a", updated_at: new Date().toISOString(),
 		stages: [
 			{ id: "stg_build", name: "Build", holders: ["usr_a"], holder: "usr_a", outputs: { properties: { pull_request: { type: "link", title: "Pull request" } }, order: ["pull_request"], required: ["pull_request"] } },
 			{ id: "stg_test", name: "Test", holders: ["usr_a"], holder: "usr_a", on_changes: "stg_build" },
@@ -22,7 +22,7 @@ test("an owner adds a required output, and a member reads it and the charter", a
 	const list = team(w);
 	list.charter = { text: "Small pull requests.", by: "usr_a", at: new Date().toISOString() };
 	await serve(page, w);
-	await page.goto(`/t/ten_a/lists/${list.id}`);
+	await page.goto(`/t/ten_a/work-groups/${list.id}`);
 	await page.getByRole("tab", { name: "Workflow and charter" }).click();
 	await page.getByRole("button", { name: "Edit workflow" }).click();
 	await page.getByRole("button", { name: "Edit Test" }).click();
@@ -49,11 +49,24 @@ test("an owner adds a required output, and a member reads it and the charter", a
 	await expect(page.getByRole("button", { name: "Edit charter" })).toHaveCount(0);
 });
 
+test("an old link to a team or a list opens the work group, with its view kept", async ({ page }) => {
+	const w = new World();
+	const list = team(w);
+	await serve(page, w);
+	for (const old of ["teams", "lists"]) {
+		await page.goto(`/t/ten_a/${old}/${list.id}?view=people`);
+		await expect(page).toHaveURL(new RegExp(`/t/ten_a/work-groups/${list.id}\\?view=people$`));
+		await expect(page.getByRole("heading", { name: list.name })).toBeVisible();
+	}
+	await page.goto("/t/ten_a/teams");
+	await expect(page).toHaveURL(/\/t\/ten_a\/work-groups$/);
+});
+
 test("an owner writes the charter", async ({ page }) => {
 	const w = new World();
 	const list = team(w);
 	await serve(page, w);
-	await page.goto(`/t/ten_a/lists/${list.id}`);
+	await page.goto(`/t/ten_a/work-groups/${list.id}`);
 	await page.getByRole("tab", { name: "Workflow and charter" }).click();
 	await page.getByRole("button", { name: "Write a charter" }).click();
 	await page.getByRole("dialog").getByLabel("Charter").fill("Done means merged and tested.");
@@ -123,11 +136,11 @@ test("a person answers an agent's question from Home", async ({ page }) => {
 	await expect(page.getByRole("link", { name: "A question on Refund limit waits on your answer" })).toHaveCount(0);
 });
 
-test("a teammate made before questions is brought up to date", async ({ page }) => {
+test("a teammate made before questions and work groups is brought up to date", async ({ page }) => {
 	const w = new World();
 	w.people.push({ user_id: "acc_old", display_name: "Old desk", agent: true });
 	w.teammates.push({ id: "tm_old", account: "acc_old", agent: "assistant", title: "Old desk", state: "active", bundle_major: 1, created_by: "usr_a", created_at: "", updated_at: "", version: 1 });
-	w.intake.acc_old = { user_id: "acc_old", everyone: true, units: [], lists: [] };
+	w.intake.acc_old = { user_id: "acc_old", everyone: true, units: [], work_groups: [] };
 	w.automations.push({
 		id: "aut_old", name: "Old desk intake", agent: "assistant", instruction: "Read the item with work_get.", state: "active", trigger: "event",
 		event_kinds: ["work.offered", "work.assigned", "work.accepted", "work.declined", "work.commented", "list.item_added"], principal: "acc_old", runs_per_day: 24, target: "session_per_ref",
@@ -139,6 +152,8 @@ test("a teammate made before questions is brought up to date", async ({ page }) 
 	await mark.getByRole("button", { name: "Update it" }).click();
 	await expect(mark).toHaveCount(0);
 	expect(w.automations[0]?.event_kinds).toHaveLength(8);
+	expect(w.automations[0]?.event_kinds).toContain("work_group.item_added");
+	expect(w.automations[0]?.event_kinds).not.toContain("list.item_added");
 	expect(w.automations[0]?.instruction).toContain("work_brief");
 });
 
@@ -152,7 +167,7 @@ test("a work group in one look: the board, a task's hand-off, Home's turn and wh
 	build.holder = "acc_build";
 	w.teammates.push({ id: "tm_build", account: "acc_build", agent: "coder", title: "Builder", state: "active", bundle_major: 1, created_by: "usr_a", created_at: "", updated_at: "", version: 1 });
 	w.automations.push({ id: "aut_build", name: "Builder intake", agent: "coder", instruction: "", state: "active", trigger: "event", event_kinds: [], principal: "acc_build", runs_per_day: 24, target: "external" });
-	w.intake.acc_build = { user_id: "acc_build", everyone: false, units: [], lists: [list.id] };
+	w.intake.acc_build = { user_id: "acc_build", everyone: false, units: [], work_groups: [list.id] };
 	const item = w.addItem("Refund limit", list.id, "acc_build");
 	w.move(item, "usr_a", build, "started", "");
 	w.move(item, "acc_build", list.workflow!.stages[1], "pass", "Capped per day.", { pull_request: { url: "https://git.example.com/pay/pull/7" } });
@@ -177,7 +192,7 @@ test("a work group in one look: the board, a task's hand-off, Home's turn and wh
 	await expect(page.locator(".timeline-entry.move.pass")).toContainText("Capped per day.");
 
 	// The board: a column per stage, Build without a runner, and a card dragged to another stage.
-	await page.goto(`/t/ten_a/lists/${list.id}`);
+	await page.goto(`/t/ten_a/work-groups/${list.id}`);
 	const board = page.getByRole("region", { name: "Board" });
 	await expect(board.getByRole("region", { name: "Build" })).toContainText("No runner");
 	await expect(board.getByRole("region", { name: "Test" })).toContainText("Refund limit");
@@ -209,7 +224,7 @@ test("an agent that stopped without passing its task on is shown, and a nudge wa
 	const list = team(w);
 	for (const id of ["acc_build", "acc_rev"]) {
 		list.members.push({ user_id: id, role: "member", source: "manual" });
-		w.intake[id] = { user_id: id, everyone: false, units: [], lists: [list.id] };
+		w.intake[id] = { user_id: id, everyone: false, units: [], work_groups: [list.id] };
 	}
 	const [build, test] = list.workflow!.stages as [NonNullable<typeof list.workflow>["stages"][number], NonNullable<typeof list.workflow>["stages"][number]];
 	build.holders = ["acc_build"];
@@ -225,7 +240,7 @@ test("an agent that stopped without passing its task on is shown, and a nudge wa
 	await serve(page, w);
 
 	// The board says which agent is working and which stopped, and lists the stopped one above the columns.
-	await page.goto(`/t/ten_a/teams/${list.id}`);
+	await page.goto(`/t/ten_a/work-groups/${list.id}`);
 	const board = page.getByRole("region", { name: "Board" });
 	await expect(board.getByRole("region", { name: "Build" })).toContainText("Stopped");
 	await expect(board.getByRole("region", { name: "Test" })).toContainText("Working");
@@ -253,7 +268,7 @@ test("a person stops an agent's run while it works, and the task says who stoppe
 	w.people.push({ user_id: "acc_build", display_name: "Builder", agent: true });
 	const list = team(w);
 	list.members.push({ user_id: "acc_build", role: "member", source: "manual" });
-	w.intake.acc_build = { user_id: "acc_build", everyone: false, units: [], lists: [list.id] };
+	w.intake.acc_build = { user_id: "acc_build", everyone: false, units: [], work_groups: [list.id] };
 	list.workflow!.stages[0]!.holders = ["acc_build"];
 	const item = w.addItem("Refund limit", list.id);
 	w.move(item, "usr_a", list.workflow!.stages[0]!, "started", "");

@@ -7,17 +7,17 @@ import { useI18n } from "../../lib/i18n.tsx";
 import { LoadMore, usePaged } from "../../lib/paged.tsx";
 import { Avatar, Dialog, Empty, Skeleton, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { advanceItem, claimItem, createItem, createList, getList, type Item, itemsPage, type ListRole, listsPage, listUnits, putAtStage, putListMember, removeListMember, type TaskList, updateList } from "./api.ts";
+import { advanceItem, claimItem, createItem, createWorkGroup, getWorkGroup, type Item, itemsPage, type WorkGroupRole, workGroupsPage, listUnits, putAtStage, putWorkGroupMember, removeWorkGroupMember, type WorkGroup, updateWorkGroup } from "./api.ts";
 import { NewTeamDialog, TeamSetup } from "../agents/Teams.tsx";
-import { ListCharter } from "./Charter.tsx";
+import { WorkGroupCharter } from "./Charter.tsx";
 import { PersonPicker } from "./PersonPicker.tsx";
 import { isClosed, ItemRow } from "./TasksPage.tsx";
 import { RunnerWaiting, useNoRunner, useRunners } from "./runners.tsx";
 import { MemberFacts, TeamBoard, useTeammates } from "./team.tsx";
 import { usePeople } from "./usePeople.ts";
-import { ListWorkflow, workflowImpact } from "./Workflow.tsx";
+import { WorkGroupWorkflow, workflowImpact } from "./Workflow.tsx";
 
-export function ListsPage() {
+export function WorkGroupsPage() {
 	const { t, describe } = useI18n();
 	const { path, isAdmin } = useWorkspace();
 	const { unit } = usePeople();
@@ -26,14 +26,14 @@ export function ListsPage() {
 	const [name, setName] = useState("");
 	const [wizard, setWizard] = useState(false);
 	const [archived, setArchived] = useState(false);
-	const lists = usePaged(["lists", archived], (cursor) => listsPage(cursor, archived));
+	const lists = usePaged(["work-groups", archived], (cursor) => workGroupsPage(cursor, archived));
 	const add = useMutation({
-		mutationFn: () => createList(name),
+		mutationFn: () => createWorkGroup(name),
 		onSuccess: (list) => {
 			setName("");
-			void client.invalidateQueries({ queryKey: ["lists"] });
+			void client.invalidateQueries({ queryKey: ["work-groups"] });
 			// A new list is empty, so the next step is on its own page: add work and people.
-			navigate(path(`teams/${list.id}`));
+			navigate(path(`work-groups/${list.id}`));
 		},
 	});
 	const submit = (event: FormEvent) => {
@@ -72,7 +72,7 @@ export function ListsPage() {
 							<UsersRound size={16} aria-hidden="true" />
 						</span>
 						<div className="row-main">
-							<Link to={path(`teams/${list.id}`)}>{list.name}</Link>
+							<Link to={path(`work-groups/${list.id}`)}>{list.name}</Link>
 							<span className="quiet">{summary(list, t, unit)}</span>
 						</div>
 						{list.has_workflow === true && <span className="pill">{t("Workflow")}</span>}
@@ -91,7 +91,7 @@ export function ListsPage() {
 	);
 }
 
-function summary(list: TaskList, t: ReturnType<typeof useI18n>["t"], unit: (id: string) => string): string {
+function summary(list: WorkGroup, t: ReturnType<typeof useI18n>["t"], unit: (id: string) => string): string {
 	const parts = [t("{n} open", { n: list.counts?.open ?? 0 }), ((list.counts?.members ?? 0) === 1 ? t("1 member") : t("{n} members", { n: list.counts?.members ?? 0 }))];
 	if (list.org_unit_id && unit(list.org_unit_id) !== "") parts.push(t("Linked to {unit}", { unit: unit(list.org_unit_id) }));
 	return parts.join(" · ");
@@ -99,7 +99,7 @@ function summary(list: TaskList, t: ReturnType<typeof useI18n>["t"], unit: (id: 
 
 type View = "board" | "tasks" | "workflow" | "people";
 
-export function ListPage() {
+export function WorkGroupPage() {
 	const { id = "" } = useParams();
 	const { t, describe } = useI18n();
 	const { toast, confirm } = useFeedback();
@@ -114,16 +114,16 @@ export function ListPage() {
 	const noRunner = useNoRunner();
 	const runners = useRunners();
 	const teammates = useTeammates();
-	const list = useQuery({ queryKey: ["list", id], queryFn: () => getList(id), retry: false });
-	const items = usePaged(["items", "list", id], (cursor) => itemsPage(`view=list&list=${id}`, cursor));
+	const list = useQuery({ queryKey: ["work-group", id], queryFn: () => getWorkGroup(id), retry: false });
+	const items = usePaged(["items", "work-group", id], (cursor) => itemsPage(`view=work_group&work_group=${id}`, cursor));
 	const refresh = () => {
-		void client.invalidateQueries({ queryKey: ["list", id] });
-		void client.invalidateQueries({ queryKey: ["lists"] });
+		void client.invalidateQueries({ queryKey: ["work-group", id] });
+		void client.invalidateQueries({ queryKey: ["work-groups"] });
 		void client.invalidateQueries({ queryKey: ["items"] });
 	};
 	const failed = (error: Error) => toast(describe(error));
 	const add = useMutation({
-		mutationFn: () => createItem({ title, list_id: id, unowned: true, client_ref: crypto.randomUUID() }),
+		mutationFn: () => createItem({ title, work_group_id: id, unowned: true, client_ref: crypto.randomUUID() }),
 		onSuccess: () => {
 			setTitle("");
 			refresh();
@@ -133,16 +133,16 @@ export function ListPage() {
 	const start = useMutation({ mutationFn: (item: string) => putAtStage(item), onSuccess: refresh, onError: failed });
 	const pass = useMutation({ mutationFn: (item: string) => advanceItem(item, "pass", ""), onSuccess: refresh, onError: failed });
 	const move = useMutation({ mutationFn: ({ item, stage }: { item: string; stage: string }) => putAtStage(item, stage), onSuccess: refresh, onError: failed });
-	const addMember = useMutation({ mutationFn: (user: string) => putListMember(id, user), onSuccess: refresh, onError: failed });
-	const setRole = useMutation({ mutationFn: ({ user, role }: { user: string; role: ListRole }) => putListMember(id, user, role), onSuccess: refresh, onError: failed });
-	const removeMember = useMutation({ mutationFn: (user: string) => removeListMember(id, user), onSuccess: refresh, onError: failed });
-	const archive = useMutation({ mutationFn: (archived: boolean) => updateList(id, { archived }), onSuccess: refresh, onError: failed });
+	const addMember = useMutation({ mutationFn: (user: string) => putWorkGroupMember(id, user), onSuccess: refresh, onError: failed });
+	const setRole = useMutation({ mutationFn: ({ user, role }: { user: string; role: WorkGroupRole }) => putWorkGroupMember(id, user, role), onSuccess: refresh, onError: failed });
+	const removeMember = useMutation({ mutationFn: (user: string) => removeWorkGroupMember(id, user), onSuccess: refresh, onError: failed });
+	const archive = useMutation({ mutationFn: (archived: boolean) => updateWorkGroup(id, { archived }), onSuccess: refresh, onError: failed });
 	const leave = useMutation({
-		mutationFn: () => removeListMember(id, me.user_id),
+		mutationFn: () => removeWorkGroupMember(id, me.user_id),
 		onSuccess: () => {
 			refresh();
 			toast(t("You left {name}", { name: list.data?.name ?? "" }));
-			navigate(path("teams"));
+			navigate(path("work-groups"));
 		},
 		onError: failed,
 	});
@@ -180,7 +180,7 @@ export function ListPage() {
 		const impact = workflowImpact(workflow, user, true, t, nameOf);
 		if (impact.length === 0 || (await confirm({ title: t("Remove {name}?", { name: nameOf(user) }), body: impact.join(" "), action: t("Remove") }))) removeMember.mutate(user);
 	};
-	const askRole = async (user: string, role: ListRole) => {
+	const askRole = async (user: string, role: WorkGroupRole) => {
 		const impact = role === "member" ? workflowImpact(workflow, user, false, t, nameOf) : [];
 		if (impact.length === 0 || (await confirm({ title: t("Make {name} a member?", { name: nameOf(user) }), body: impact.join(" "), action: t("Change") }))) setRole.mutate({ user, role });
 	};
@@ -252,7 +252,7 @@ export function ListPage() {
 	);
 	return (
 		<div className="page">
-			<Link className="crumb" to={path("teams")}>
+			<Link className="crumb" to={path("work-groups")}>
 				<ChevronLeft size={16} aria-hidden="true" />
 				{t("Work groups")}
 			</Link>
@@ -365,8 +365,8 @@ export function ListPage() {
 			)}
 			{view === "workflow" && list.data !== undefined && (
 				<>
-					<ListWorkflow list={list.data} isOwner={isOwner && !isArchived} onSaved={refresh} counts={counts} />
-					<ListCharter list={list.data} isOwner={isOwner && !isArchived} onSaved={refresh} />
+					<WorkGroupWorkflow list={list.data} isOwner={isOwner && !isArchived} onSaved={refresh} counts={counts} />
+					<WorkGroupCharter list={list.data} isOwner={isOwner && !isArchived} onSaved={refresh} />
 				</>
 			)}
 			{view === "people" && (
@@ -393,7 +393,7 @@ export function ListPage() {
 												<MemberFacts user={member.user_id} workflow={workflow} runners={runners} teammates={teammates} />
 												{member.source === "org" && <span className="quiet">{t("From a linked unit")}</span>}
 												{isOwner && !lastOwner ? (
-													<select className="compact" value={member.role} aria-label={t("Role of {name}", { name: who })} disabled={setRole.isPending} onChange={(event) => void askRole(member.user_id, event.target.value as ListRole)}>
+													<select className="compact" value={member.role} aria-label={t("Role of {name}", { name: who })} disabled={setRole.isPending} onChange={(event) => void askRole(member.user_id, event.target.value as WorkGroupRole)}>
 														<option value="owner">{t("Owner")}</option>
 														<option value="member">{t("Member")}</option>
 													</select>
@@ -422,20 +422,20 @@ export function ListPage() {
 					)}
 				</section>
 			)}
-			{editing && list.data !== undefined && <ListSettings list={list.data} onArchive={() => { setEditing(false); void askArchive(); }} onClose={() => setEditing(false)} onSaved={refresh} />}
+			{editing && list.data !== undefined && <WorkGroupSettings list={list.data} onArchive={() => { setEditing(false); void askArchive(); }} onClose={() => setEditing(false)} onSaved={refresh} />}
 		</div>
 	);
 }
 
 /** Name and team link for a list owner. Archiving asks first, from the page. */
-function ListSettings({ list, onArchive, onClose, onSaved }: { list: TaskList; onArchive(): void; onClose(): void; onSaved(): void }) {
+function WorkGroupSettings({ list, onArchive, onClose, onSaved }: { list: WorkGroup; onArchive(): void; onClose(): void; onSaved(): void }) {
 	const { t, describe } = useI18n();
 	const { tenant } = useWorkspace();
 	const [name, setName] = useState(list.name);
 	const [team, setTeam] = useState(list.org_unit_id ?? "");
 	const units = useQuery({ queryKey: ["units", tenant], queryFn: listUnits, staleTime: 60_000 });
 	const save = useMutation({
-		mutationFn: () => updateList(list.id, { ...(name.trim() !== list.name ? { name: name.trim() } : {}), ...(team !== (list.org_unit_id ?? "") ? { org_unit_id: team } : {}) }),
+		mutationFn: () => updateWorkGroup(list.id, { ...(name.trim() !== list.name ? { name: name.trim() } : {}), ...(team !== (list.org_unit_id ?? "") ? { org_unit_id: team } : {}) }),
 		onSuccess: () => {
 			onSaved();
 			onClose();

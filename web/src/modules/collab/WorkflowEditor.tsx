@@ -4,14 +4,14 @@ import { useMemo, useState } from "react";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar, Dialog, Menu, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { removeWorkflow, setWorkflow, type Stage, type TaskList } from "./api.ts";
+import { removeWorkflow, setWorkflow, type Stage, type WorkGroup } from "./api.ts";
 import { draftOutputs, keyOf, MAX_OUTPUTS, type OutputDraft, type OutputKind, toStageOutputs } from "./outputs.ts";
 import { useNoRunner } from "./runners.tsx";
 import { usePeople } from "./usePeople.ts";
 import { FlowDiagram, flowOfDrafts } from "./WorkflowFlow.tsx";
 
 /** Whether a person who is a plain member must agree before moves give them tasks: owners and agents needn't. */
-export const mustAgree = (list: TaskList, user: string) => {
+export const mustAgree = (list: WorkGroup, user: string) => {
 	const member = list.members?.find((each) => each.user_id === user);
 	return member !== undefined && member.role === "member" && !user.startsWith("acc_") && member.holds !== true;
 };
@@ -58,7 +58,7 @@ const KINDS: { kind: OutputKind; label: string }[] = [
  * The workflow editor: the flow on a canvas above, where a stage is picked, dragged to a new place or added between two,
  * and the picked stage's settings below. The start holds the workflow's own settings.
  */
-export function WorkflowEditor({ list, onClose, onSaved }: { list: TaskList; onClose(): void; onSaved(): void }) {
+export function WorkflowEditor({ list, onClose, onSaved }: { list: WorkGroup; onClose(): void; onSaved(): void }) {
 	const { t, describe } = useI18n();
 	const { confirm } = useFeedback();
 	const { me } = useWorkspace();
@@ -278,7 +278,7 @@ export function WorkflowEditor({ list, onClose, onSaved }: { list: TaskList; onC
 	);
 }
 
-function Settings(props: { list: TaskList; lead: string; setLead(lead: string): void; rounds: number; setRounds(rounds: number): void; autoStart: boolean; setAutoStart(on: boolean): void; first: string }) {
+function Settings(props: { list: WorkGroup; lead: string; setLead(lead: string): void; rounds: number; setRounds(rounds: number): void; autoStart: boolean; setAutoStart(on: boolean): void; first: string }) {
 	const { t } = useI18n();
 	const { name } = usePeople();
 	const owners = (props.list.members ?? []).filter((member) => !member.user_id.startsWith("acc_") && member.role === "owner");
@@ -325,7 +325,7 @@ function Settings(props: { list: TaskList; lead: string; setLead(lead: string): 
 	);
 }
 
-function StagePanel({ list, stage, index, earlier, count, problems, onChange, onMove, onRemove }: { list: TaskList; stage: Draft; index: number; earlier: Draft[]; count: number; problems: string[]; onChange(patch: Partial<Draft>): void; onMove(to: number): void; onRemove(): void }) {
+function StagePanel({ list, stage, index, earlier, count, problems, onChange, onMove, onRemove }: { list: WorkGroup; stage: Draft; index: number; earlier: Draft[]; count: number; problems: string[]; onChange(patch: Partial<Draft>): void; onMove(to: number): void; onRemove(): void }) {
 	const { t } = useI18n();
 	const label = stage.name.trim() || t("Stage {n}", { n: index + 1 });
 	return (
@@ -393,7 +393,7 @@ function StagePanel({ list, stage, index, earlier, count, problems, onChange, on
 }
 
 /** A stage's holders as chips, and the list's other members to add. */
-function Holders({ list, stage, label, onChange }: { list: TaskList; stage: Draft; label: string; onChange(holders: string[]): void }) {
+function Holders({ list, stage, label, onChange }: { list: WorkGroup; stage: Draft; label: string; onChange(holders: string[]): void }) {
 	const { t } = useI18n();
 	const { name } = usePeople();
 	const members = list.members ?? [];

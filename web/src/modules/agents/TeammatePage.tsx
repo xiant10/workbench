@@ -6,7 +6,7 @@ import { useMemberName } from "../../admin/members.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Dialog, Empty, Setting, Skeleton } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { getList, listItems, workItemOf } from "../collab/api.ts";
+import { getWorkGroup, listItems, workItemOf } from "../collab/api.ts";
 import { AgentWorkBadge, agentOn, useAgentWork } from "../collab/agentWork.tsx";
 import { StageChip } from "../collab/team.tsx";
 import { runCause } from "../collab/events.ts";
@@ -24,7 +24,7 @@ import {
 	getTeammate,
 	type Intake,
 	getTeammateHistory,
-	intakeLists,
+	intakeWorkGroups,
 	listTeammates,
 	newRunnerKey,
 	needsUpdate,
@@ -322,11 +322,11 @@ function TeammateTeams({ account }: { account: string }) {
 	const { t } = useI18n();
 	const { path } = useWorkspace();
 	const intake = useQuery({ queryKey: ["teammate-intake", account], queryFn: () => getIntake(account).catch(() => undefined) });
-	const names = useQuery({ queryKey: ["intake-lists"], queryFn: intakeLists });
-	const ids = intake.data?.lists ?? [];
-	const lists = useQueries({ queries: ids.map((id) => ({ queryKey: ["list", id], queryFn: () => getList(id), retry: false, staleTime: 60_000 })) });
+	const names = useQuery({ queryKey: ["intake-work-groups"], queryFn: intakeWorkGroups });
+	const ids = intake.data?.work_groups ?? [];
+	const lists = useQueries({ queries: ids.map((id) => ({ queryKey: ["work-group", id], queryFn: () => getWorkGroup(id), retry: false, staleTime: 60_000 })) });
 	// What it holds now, on the teams the reader can see.
-	const tasks = useQueries({ queries: ids.map((id) => ({ queryKey: ["items", "list", id, "all"], queryFn: () => listItems(`view=list&list=${id}`), retry: false, refetchInterval: 30_000 })) });
+	const tasks = useQueries({ queries: ids.map((id) => ({ queryKey: ["items", "work-group", id, "all"], queryFn: () => listItems(`view=work_group&work_group=${id}`), retry: false, refetchInterval: 30_000 })) });
 	const holds = tasks.flatMap((query) => (query.data ?? []).filter((item) => agentOn(item) === account));
 	const work = useAgentWork(holds);
 	if (ids.length === 0) return null;
@@ -339,7 +339,7 @@ function TeammateTeams({ account }: { account: string }) {
 					const held = (list?.workflow?.stages ?? []).filter((stage) => stage.holders.includes(account));
 					return (
 						<li key={id}>
-							<Link to={path(`teams/${id}`)}>{list?.name ?? names.data?.find((each) => each.id === id)?.name ?? t("A work group that's gone")}</Link>
+							<Link to={path(`work-groups/${id}`)}>{list?.name ?? names.data?.find((each) => each.id === id)?.name ?? t("A work group that's gone")}</Link>
 							{held.length > 0 ? <span className="quiet"> · {t("Holds {stage}", { stage: held.map((stage) => stage.name).join(", ") })}</span> : <span className="quiet"> · {t("Takes work from it")}</span>}
 						</li>
 					);
@@ -427,8 +427,8 @@ function WhoMaySend({ account, onSaved }: { account: string; onSaved(): void }) 
 	const { t } = useI18n();
 	const client = useQueryClient();
 	const intake = useQuery({ queryKey: ["teammate-intake", account], queryFn: () => getIntake(account).catch(() => undefined) });
-	const lists = useQuery({ queryKey: ["intake-lists"], queryFn: intakeLists });
-	const current: Intake = intake.data ?? { user_id: account, everyone: false, units: [], lists: [] };
+	const lists = useQuery({ queryKey: ["intake-work-groups"], queryFn: intakeWorkGroups });
+	const current: Intake = intake.data ?? { user_id: account, everyone: false, units: [], work_groups: [] };
 	const save = useMutation({
 		mutationFn: (next: Partial<Intake>) => putIntake({ ...current, ...next, user_id: account }),
 		onSuccess: () => {
@@ -437,7 +437,7 @@ function WhoMaySend({ account, onSaved }: { account: string; onSaved(): void }) 
 		},
 	});
 	const nameOf = (id: string) => lists.data?.find((l) => l.id === id)?.name ?? t("A work group that's gone");
-	const addable = (lists.data ?? []).filter((l) => !l.archived && !current.lists.includes(l.id));
+	const addable = (lists.data ?? []).filter((l) => !l.archived && !current.work_groups.includes(l.id));
 	return (
 		<div className="card">
 			<h2>{t("Who can send it work")}</h2>
@@ -448,12 +448,12 @@ function WhoMaySend({ account, onSaved }: { account: string; onSaved(): void }) 
 			{!current.everyone && (
 				<div className="field">
 					<span>{t("Members of these work groups")}</span>
-					{current.lists.length > 0 && (
+					{current.work_groups.length > 0 && (
 						<p>
-							{current.lists.map((id) => (
+							{current.work_groups.map((id) => (
 								<span key={id} className="chip">
 									{nameOf(id)}{" "}
-									<button type="button" className="link" disabled={save.isPending} aria-label={t("Remove {name}", { name: nameOf(id) })} onClick={() => save.mutate({ lists: current.lists.filter((l) => l !== id) })}>
+									<button type="button" className="link" disabled={save.isPending} aria-label={t("Remove {name}", { name: nameOf(id) })} onClick={() => save.mutate({ work_groups: current.work_groups.filter((l) => l !== id) })}>
 										×
 									</button>
 								</span>
@@ -461,7 +461,7 @@ function WhoMaySend({ account, onSaved }: { account: string; onSaved(): void }) 
 						</p>
 					)}
 					{addable.length > 0 && (
-						<select value="" disabled={save.isPending} aria-label={t("Add a work group")} onChange={(event) => event.target.value !== "" && save.mutate({ lists: [...current.lists, event.target.value] })}>
+						<select value="" disabled={save.isPending} aria-label={t("Add a work group")} onChange={(event) => event.target.value !== "" && save.mutate({ work_groups: [...current.work_groups, event.target.value] })}>
 							<option value="">{t("Add a work group…")}</option>
 							{addable.map((l) => (
 								<option key={l.id} value={l.id}>

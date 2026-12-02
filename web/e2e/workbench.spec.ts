@@ -441,7 +441,7 @@ test.describe("M4: people's work", () => {
 
 	test("a shared list item can be claimed", async ({ page }) => {
 		await signIn(page, "sample-member");
-		await page.goto("/t/ten_sample-acme/teams");
+		await page.goto("/t/ten_sample-acme/work-groups");
 		const name = `Team list ${Date.now()}`;
 		await page.getByLabel("New work group").fill(name);
 		await page.getByLabel("New work group").press("Enter");
@@ -462,7 +462,7 @@ test.describe("M4: people's work", () => {
 
 	test("open list work shows up for grabs, and a finished task can be undone", async ({ page }) => {
 		await signIn(page, "sample-member");
-		await page.goto("/t/ten_sample-acme/teams");
+		await page.goto("/t/ten_sample-acme/work-groups");
 		const name = `Grabs ${Date.now()}`;
 		const job = `Water the plants ${Date.now()}`;
 		await page.getByLabel("New work group").fill(name);
@@ -489,7 +489,7 @@ test.describe("M4: people's work", () => {
 
 	test("a list owner shares the list, and a member can leave it", async ({ browser }) => {
 		const owner = await signedIn(browser, "sample-acme-admin");
-		await owner.goto("/t/ten_sample-acme/teams");
+		await owner.goto("/t/ten_sample-acme/work-groups");
 		const name = `Leavers ${Date.now()}`;
 		await owner.getByLabel("New work group").fill(name);
 		await owner.getByLabel("New work group").press("Enter");
@@ -505,7 +505,7 @@ test.describe("M4: people's work", () => {
 		await member.getByRole("tab", { name: /People/ }).click();
 		await member.getByRole("button", { name: "Leave work group" }).click();
 		await member.getByRole("dialog").getByRole("button", { name: "Leave" }).click();
-		await expect(member).toHaveURL(/\/teams$/);
+		await expect(member).toHaveURL(/\/work-groups$/);
 		await expect(member.getByRole("link", { name })).toHaveCount(0);
 	});
 

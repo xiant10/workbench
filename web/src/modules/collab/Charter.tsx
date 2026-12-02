@@ -3,7 +3,7 @@ import { ScrollText } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Dialog } from "../../lib/ui.tsx";
-import { setCharter, type TaskList } from "./api.ts";
+import { setCharter, type WorkGroup } from "./api.ts";
 import { usePeople } from "./usePeople.ts";
 
 /** At most 8 KiB, as collab keeps it. */
@@ -13,7 +13,7 @@ const MAX_CHARTER = 8 * 1024;
  * A list's charter: its owners' conventions and definition of done, which every holder's brief carries, so they're written once
  * and not in each teammate's instructions. Everyone on the list reads it; only an owner edits it.
  */
-export function ListCharter({ list, isOwner, onSaved }: { list: TaskList; isOwner: boolean; onSaved(): void }) {
+export function WorkGroupCharter({ list, isOwner, onSaved }: { list: WorkGroup; isOwner: boolean; onSaved(): void }) {
 	const { t, dateTime } = useI18n();
 	const { name } = usePeople();
 	const [editing, setEditing] = useState(false);
@@ -41,7 +41,7 @@ export function ListCharter({ list, isOwner, onSaved }: { list: TaskList; isOwne
 	);
 }
 
-function CharterDialog({ list, onClose, onSaved }: { list: TaskList; onClose(): void; onSaved(): void }) {
+function CharterDialog({ list, onClose, onSaved }: { list: WorkGroup; onClose(): void; onSaved(): void }) {
 	const { t, describe } = useI18n();
 	const [text, setText] = useState(list.charter?.text ?? "");
 	const bytes = new TextEncoder().encode(text).length;

@@ -6,7 +6,7 @@ import { useMemberName } from "../../admin/members.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar, Dialog } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { listsPage, type Stage, type TaskList } from "../collab/api.ts";
+import { workGroupsPage, type Stage, type WorkGroup } from "../collab/api.ts";
 import { PersonPicker } from "../collab/PersonPicker.tsx";
 import { FlowDiagram, flowOf } from "../collab/WorkflowFlow.tsx";
 import { getAgentSettings } from "./api.ts";
@@ -20,7 +20,7 @@ export function TeamsAdmin() {
 	const { path } = useWorkspace();
 	const [adding, setAdding] = useState(false);
 	// The teams this admin is on: shared lists with a workflow.
-	const lists = useQuery({ queryKey: ["lists", "teams"], queryFn: () => listsPage("") });
+	const lists = useQuery({ queryKey: ["work-groups", "teams"], queryFn: () => workGroupsPage("") });
 	const teams = (lists.data?.items ?? []).filter((list) => list.has_workflow === true);
 	return (
 		<div className="card" data-testid="teams-admin">
@@ -43,15 +43,15 @@ export function TeamsAdmin() {
 								<UsersRound size={16} aria-hidden="true" />
 							</span>
 							<div className="row-main">
-								<Link to={path(`teams/${team.id}`)}>{team.name}</Link>
+								<Link to={path(`work-groups/${team.id}`)}>{team.name}</Link>
 								<span className="quiet">
 									{t("{n} open", { n: team.counts?.open ?? 0 })} · {((team.counts?.members ?? 0) === 1 ? t("1 member") : t("{n} members", { n: team.counts?.members ?? 0 }))}
 								</span>
 							</div>
-							<Link className="button ghost small" to={path(`teams/${team.id}?view=people`)}>
+							<Link className="button ghost small" to={path(`work-groups/${team.id}?view=people`)}>
 								{t("People")}
 							</Link>
-							<Link className="button ghost small" to={path(`teams/${team.id}?view=workflow`)}>
+							<Link className="button ghost small" to={path(`work-groups/${team.id}?view=workflow`)}>
 								{t("Workflow")}
 							</Link>
 						</li>
@@ -73,7 +73,7 @@ type Step = "team" | "teammates" | "review" | "runners";
  * works), and a review of what Create makes. A team with teammates that work beside the code then connects their runners,
  * since until a runner is connected their stages' tasks wait.
  */
-export function NewTeamDialog({ list, onClose }: { list?: TaskList; onClose(): void }) {
+export function NewTeamDialog({ list, onClose }: { list?: WorkGroup; onClose(): void }) {
 	const { t, language, describe } = useI18n();
 	const { tenant, path, me } = useWorkspace();
 	const navigate = useNavigate();
@@ -91,7 +91,7 @@ export function NewTeamDialog({ list, onClose }: { list?: TaskList; onClose(): v
 	const [roles, setRoles] = useState<RolePlan[]>(() => rolesFor("software"));
 	const [step, setStep] = useState<Step>("team");
 	const [progress, setProgress] = useState("");
-	const [made, setMade] = useState<{ list: TaskList; teammates: Record<string, Teammate> } | undefined>(undefined);
+	const [made, setMade] = useState<{ list: WorkGroup; teammates: Record<string, Teammate> } | undefined>(undefined);
 	const chosen = template === undefined ? undefined : templateOf(template);
 	const roleOf = (key: string) => chosen?.roles.find((each) => each.key === key);
 	const agentOf = (role: RolePlan) => choices.find((choice) => choice.name === (role.agent === "" ? defaultAgent(choices, roleOf(role.key)) : role.agent));
@@ -105,9 +105,9 @@ export function NewTeamDialog({ list, onClose }: { list?: TaskList; onClose(): v
 		setRoles(rolesFor(id));
 	};
 	const setRole = (at: number, patch: Partial<RolePlan>) => setRoles(roles.map((role, i) => (i === at ? { ...role, ...patch } : role)));
-	const open = (team: TaskList) => {
+	const open = (team: WorkGroup) => {
 		onClose();
-		navigate(path(`teams/${team.id}`));
+		navigate(path(`work-groups/${team.id}`));
 	};
 	const create = useMutation({
 		mutationFn: () => {
@@ -117,8 +117,8 @@ export function NewTeamDialog({ list, onClose }: { list?: TaskList; onClose(): v
 		onSuccess: (team) => {
 			void client.invalidateQueries({ queryKey: ["teammates"] });
 			void client.invalidateQueries({ queryKey: ["connected-runners"] });
-			void client.invalidateQueries({ queryKey: ["lists"] });
-			void client.invalidateQueries({ queryKey: ["list", team.list.id] });
+			void client.invalidateQueries({ queryKey: ["work-groups"] });
+			void client.invalidateQueries({ queryKey: ["work-group", team.list.id] });
 			if (planned.some((role) => role.external)) {
 				setMade(team);
 				setStep("runners");
@@ -338,7 +338,7 @@ export function NewTeamDialog({ list, onClose }: { list?: TaskList; onClose(): v
 						{create.isError && (
 							<p className="error" role="alert">
 								{t("The work group was made in part: {error}", { error: describe(create.error) })}{" "}
-								{failedList !== undefined && <Link to={path(`teams/${failedList}`)}>{t("Open the work group to finish setup")}</Link>}
+								{failedList !== undefined && <Link to={path(`work-groups/${failedList}`)}>{t("Open the work group to finish setup")}</Link>}
 							</p>
 						)}
 					</>
@@ -374,7 +374,7 @@ const STEP_LABELS: Record<Step, string> = { team: "Work group", teammates: "Team
  * After New team: a runner key for each teammate that works beside the code, and one script that starts all their runners
  * on one machine, each in its own clone. Each teammate's row turns connected when its runner calls in.
  */
-function ConnectRunners({ team, teammates, onDone }: { team: TaskList; teammates: Teammate[]; onDone(): void }) {
+function ConnectRunners({ team, teammates, onDone }: { team: WorkGroup; teammates: Teammate[]; onDone(): void }) {
 	const { t } = useI18n();
 	const { path } = useWorkspace();
 	const [repository, setRepository] = useState("");
@@ -475,7 +475,7 @@ function planIn(tenant: string, name: string): string | undefined {
  * On a team's list, for a tenant admin: what a New team that failed part way didn't make, with Finish setup, which makes only
  * those. With no plan in this browser, an admin sets the list up as a team from a template, which also makes only what's missing.
  */
-export function TeamSetup({ list, onDone }: { list: TaskList; onDone(): void }) {
+export function TeamSetup({ list, onDone }: { list: WorkGroup; onDone(): void }) {
 	const { t } = useI18n();
 	const { tenant, isAdmin } = useWorkspace();
 	const client = useQueryClient();

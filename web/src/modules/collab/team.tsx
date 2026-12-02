@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { getList, type Item, listHandoffs, type Stage, type TaskList, type Workflow } from "./api.ts";
+import { getWorkGroup, type Item, listHandoffs, type Stage, type WorkGroup, type Workflow } from "./api.ts";
 import { type AgentWork, AgentWorkBadge, needsPerson, useAgentWork, useAgentWorkText } from "./agentWork.tsx";
 import { HandoffResult } from "./Questions.tsx";
 import { usePeople } from "./usePeople.ts";
@@ -18,12 +18,12 @@ import "./team.css";
 
 /** A list as one read gives it, shared by every chip and page that names its stages. */
 export const useList = (id: string | undefined) =>
-	useQuery({ queryKey: ["list", id], queryFn: () => getList(id as string), enabled: id !== undefined && id !== "", retry: false, staleTime: 60_000 });
+	useQuery({ queryKey: ["work-group", id], queryFn: () => getWorkGroup(id as string), enabled: id !== undefined && id !== "", retry: false, staleTime: 60_000 });
 
 /** Where a task stands on its list's workflow, with the list's name when the page doesn't already say it. */
 export function StageChip({ item, withList }: { item: Item; withList?: boolean }) {
 	const { t } = useI18n();
-	const list = useList(item.stage === undefined || item.stage === "" ? undefined : item.list_id);
+	const list = useList(item.stage === undefined || item.stage === "" ? undefined : item.work_group_id);
 	const stages = list.data?.workflow?.stages ?? [];
 	const at = stages.findIndex((stage) => stage.id === item.stage);
 	if (at < 0) return null;
@@ -111,7 +111,7 @@ export function TeamBoard({
 	onPass,
 	passing,
 }: {
-	list: TaskList;
+	list: WorkGroup;
 	items: Item[];
 	noRunner: Set<string>;
 	onStart?(item: string): void;
@@ -271,7 +271,7 @@ function BoardAttention({ items, work }: { items: Item[]; work: Map<string, Agen
 export function StageHandoff({ item }: { item: Item }) {
 	const { t, ago } = useI18n();
 	const { name } = usePeople();
-	const handoffs = useQuery({ queryKey: ["handoffs", item.id, item.version], queryFn: () => listHandoffs(item.id), enabled: item.list_id !== undefined, staleTime: 30_000 });
+	const handoffs = useQuery({ queryKey: ["handoffs", item.id, item.version], queryFn: () => listHandoffs(item.id), enabled: item.work_group_id !== undefined, staleTime: 30_000 });
 	const place = item.workflow;
 	const all = handoffs.data ?? [];
 	if (place === undefined || place.stage === null || all.length === 0) return null;

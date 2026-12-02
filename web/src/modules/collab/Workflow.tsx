@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Menu, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { advanceItem, getList, type Item, outputProblems, putAtStage, setHolding, type Stage, type TaskList, type Workflow } from "./api.ts";
+import { advanceItem, getWorkGroup, type Item, outputProblems, putAtStage, setHolding, type Stage, type WorkGroup, type Workflow } from "./api.ts";
 import { formOutput } from "./outputs.ts";
 import { usePeople } from "./usePeople.ts";
 import { RunnerWaiting, useNoRunner } from "./runners.tsx";
@@ -14,7 +14,7 @@ import { mustAgree, WorkflowEditor } from "./WorkflowEditor.tsx";
 import { FlowDiagram, flowOf } from "./WorkflowFlow.tsx";
 
 /** The route on a list's page, drawn as a flow with each stage's open tasks, and for a list owner, the editor. */
-export function ListWorkflow({ list, isOwner, onSaved, counts }: { list: TaskList; isOwner: boolean; onSaved(): void; counts?: Record<string, number> }) {
+export function WorkGroupWorkflow({ list, isOwner, onSaved, counts }: { list: WorkGroup; isOwner: boolean; onSaved(): void; counts?: Record<string, number> }) {
 	const { t } = useI18n();
 	const { name } = usePeople();
 	const [editing, setEditing] = useState(false);
@@ -63,7 +63,7 @@ export function ListWorkflow({ list, isOwner, onSaved, counts }: { list: TaskLis
 export { mustAgree };
 
 /** For a plain member named on stages: agree to take those tasks, or stop. Only the reporting line gives work without asking. */
-function HoldingBanner({ list, workflow, onSaved }: { list: TaskList; workflow: Workflow; onSaved(): void }) {
+function HoldingBanner({ list, workflow, onSaved }: { list: WorkGroup; workflow: Workflow; onSaved(): void }) {
 	const { t, describe } = useI18n();
 	const { toast } = useFeedback();
 	const { me } = useWorkspace();
@@ -125,7 +125,7 @@ export function TaskWorkflow({ item }: { item: Item }) {
 	const [note, setNote] = useState("");
 	const [values, setValues] = useState<Record<string, string>>({});
 	const place = item.workflow;
-	const list = useQuery({ queryKey: ["list", item.list_id], queryFn: () => getList(item.list_id as string), enabled: place !== undefined, retry: false, staleTime: 60_000 });
+	const list = useQuery({ queryKey: ["work-group", item.work_group_id], queryFn: () => getWorkGroup(item.work_group_id as string), enabled: place !== undefined, retry: false, staleTime: 60_000 });
 	const done = () => {
 		setNoting(null);
 		setNote("");

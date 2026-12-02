@@ -96,7 +96,7 @@ function Withdraw({ item, question }: { item: Item; question: Question }) {
 
 /** A task's hand-offs, by ID, for its history. */
 export function useHandoffs(item: Item) {
-	const handoffs = useQuery({ queryKey: ["handoffs", item.id, item.version], queryFn: () => listHandoffs(item.id), enabled: item.list_id !== undefined, staleTime: 30_000 });
+	const handoffs = useQuery({ queryKey: ["handoffs", item.id, item.version], queryFn: () => listHandoffs(item.id), enabled: item.work_group_id !== undefined, staleTime: 30_000 });
 	return new Map((handoffs.data ?? []).map((handoff) => [handoff.id, handoff]));
 }
 

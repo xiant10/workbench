@@ -33,7 +33,7 @@ test("a tenant admin makes a Software delivery work group", async ({ page }) => 
 	for (const a of w.automations) w.runners[a.id] = 1;
 	await expect(runners.getByTestId("runner-connected")).toHaveCount(3, { timeout: 10_000 });
 	await runners.getByRole("button", { name: "Open the work group" }).click();
-	await expect(page).toHaveURL(/\/teams\/lst_/);
+	await expect(page).toHaveURL(/\/work-groups\/lst_/);
 
 	expect(w.lists).toHaveLength(1);
 	const list = w.lists[0]!;
@@ -41,7 +41,7 @@ test("a tenant admin makes a Software delivery work group", async ({ page }) => 
 	expect(w.teammates.map((t) => t.title)).toEqual(["Builder", "Reviewer", "Tester"]);
 	const accounts = w.teammates.map((t) => t.account);
 	expect(list.members.map((m) => m.user_id).sort()).toEqual(["usr_a", ...accounts].sort());
-	for (const account of accounts) expect(w.intake[account]?.lists).toEqual([list.id]);
+	for (const account of accounts) expect(w.intake[account]?.work_groups).toEqual([list.id]);
 	expect(w.automations.map((a) => a.target)).toEqual(["external", "external", "external"]);
 	for (const a of w.automations) expect(a.event_kinds).toContain("work.answered");
 	expect(list.workflow?.stages.map((s) => s.name)).toEqual(["Build", "Review", "Test", "Approve"]);
@@ -66,7 +66,7 @@ test("a Blank work group has its people and no workflow", async ({ page }) => {
 	await dialog.getByLabel("Work group name").fill("Ops");
 	await dialog.getByRole("button", { name: "Next" }).click();
 	await dialog.getByRole("button", { name: "Create work group" }).click();
-	await expect(page).toHaveURL(/\/teams\/lst_/);
+	await expect(page).toHaveURL(/\/work-groups\/lst_/);
 	expect(w.lists[0]?.workflow).toBeUndefined();
 	expect(w.lists[0]?.charter).toBeUndefined();
 	expect(w.teammates).toHaveLength(0);
@@ -123,7 +123,7 @@ test("a code role on an agent in t10 is warned, and a work group with no runners
 	await expect(runners.getByRole("list", { name: "Runners" }).getByRole("listitem")).toHaveCount(2);
 	expect(w.automations.map((a) => a.target)).toEqual(["external", "session_per_ref", "external"]);
 	await runners.getByRole("button", { name: "Do this later" }).click();
-	await expect(page).toHaveURL(/\/teams\/lst_/);
+	await expect(page).toHaveURL(/\/work-groups\/lst_/);
 	await expect(page.getByRole("region", { name: "Board" })).toContainText("No runner");
 	const waiting = page.getByRole("status").filter({ hasText: "Tasks at Build, Test wait" });
 	await expect(waiting).toContainText("work through a runner beside your code, and none is connected");

@@ -27,7 +27,7 @@ export type Teammate = {
 export type TeammateView = { teammate: Teammate; config: AgentConfig; models: string[]; keep_tools: string[] };
 
 /** Who may offer it work, besides its reporting line, which can always assign it work. */
-export type Intake = { user_id: string; everyone: boolean; units: string[]; lists: string[] };
+export type Intake = { user_id: string; everyone: boolean; units: string[]; work_groups: string[] };
 
 /** The automation that runs it when work reaches it. */
 export type IntakeAutomation = {
@@ -94,13 +94,13 @@ export type Firing = {
  * The events that fire an intake automation, as t10-collab posts them. work.asked is a question to the teammate, and
  * work.answered the answer to one it asked, which wakes it in the item's conversation.
  */
-export const INTAKE_EVENTS = ["work.offered", "work.assigned", "work.accepted", "work.declined", "work.commented", "list.item_added", "work.asked", "work.answered"];
+export const INTAKE_EVENTS = ["work.offered", "work.assigned", "work.accepted", "work.declined", "work.commented", "work_group.item_added", "work.asked", "work.answered"];
 /**
  * An external teammate's: each run is a coding agent's, in time and model cost, so it works on what's sent to it. It
- * isn't woken because someone accepted what it sent them, or because an item was added to a list it's on, such as its
- * team's, which would start every agent on the list.
+ * isn't woken because someone accepted what it sent them, or because an item was added to a work group it's on, which
+ * would start every agent on the work group.
  */
-export const EXTERNAL_INTAKE_EVENTS = INTAKE_EVENTS.filter((kind) => kind !== "work.accepted" && kind !== "list.item_added");
+export const EXTERNAL_INTAKE_EVENTS = INTAKE_EVENTS.filter((kind) => kind !== "work.accepted" && kind !== "work_group.item_added");
 
 /**
  * What every intake run is told, before the event. The teammate's own instructions, in its configuration, say what work
@@ -118,18 +118,30 @@ export const INTAKE_INSTRUCTION = [
 	"If you can't finish, send the item to your manager with work_send and a note saying why.",
 ].join("\n");
 
-/** What an intake automation made before questions lacks, so the teammate's page offers to bring it up to date. */
-export function intakeOutdated(a: IntakeAutomation, external: boolean): { events: string[]; instruction: boolean } {
+/** Event kinds collab renamed, old to new: collab sends both until remove-list-aliases, and an intake swaps to the new one. */
+export const RENAMED_EVENTS: Record<string, string> = { "list.item_added": "work_group.item_added" };
+
+/**
+ * What an intake automation made before questions, or before lists were work groups, lacks, so the teammate's page
+ * offers to bring it up to date: events to add, old event kinds to rename, and the instruction.
+ */
+export function intakeOutdated(a: IntakeAutomation, external: boolean): { events: string[]; renamed: string[]; instruction: boolean } {
 	const want = external ? EXTERNAL_INTAKE_EVENTS : INTAKE_EVENTS;
 	const missing = ["work.asked", "work.answered"].filter((kind) => want.includes(kind) && !a.event_kinds.includes(kind));
-	return { events: missing, instruction: !a.instruction.includes("work_brief") };
+	const renamed = a.event_kinds.filter((kind) => kind in RENAMED_EVENTS);
+	return { events: missing, renamed, instruction: !a.instruction.includes("work_brief") };
 }
 
 /** Whether intakeOutdated found anything to change. */
 export const needsUpdate = (a: IntakeAutomation, external: boolean) => {
 	const outdated = intakeOutdated(a, external);
-	return outdated.events.length > 0 || outdated.instruction;
+	return outdated.events.length > 0 || outdated.renamed.length > 0 || outdated.instruction;
 };
+
+/** An outdated intake's event kinds brought up to date: old names renamed, without doubles, and missing ones added. */
+export function updatedEvents(kinds: string[], add: string[]): string[] {
+	return [...new Set([...kinds.map((kind) => RENAMED_EVENTS[kind] ?? kind), ...add])];
+}
 
 /**
  * Starting instructions for an external teammate's role. Its runner says how to work in a worktree; the role says what
@@ -173,8 +185,8 @@ const intakePath = (account: string) => `/api/modules/collab/admin/agents/${enco
 export const getIntake = (account: string) => request<Intake>(intakePath(account));
 export const putIntake = (intake: Intake) => request<Intake>(intakePath(intake.user_id), json("PUT", intake));
 /** Every shared list an intake can name, by name, including lists the admin isn't on. */
-export const intakeLists = () =>
-	request<{ lists: { id: string; name: string; archived: boolean }[] }>("/api/modules/collab/admin/intake-lists").then((body) => body.lists);
+export const intakeWorkGroups = () =>
+	request<{ work_groups: { id: string; name: string; archived: boolean }[] }>("/api/modules/collab/admin/intake-work-groups").then((body) => body.work_groups);
 
 const automations = "/api/modules/automations/admin/automations";
 export const listIntakeAutomations = (account: string) =>
@@ -227,7 +239,7 @@ export type Parts = { intake: Intake | undefined; automation: IntakeAutomation |
 /** Reads which of a teammate's parts outside control exist. */
 export async function partsOf(account: string): Promise<Parts> {
 	const [intake, list] = await Promise.all([getIntake(account).catch(() => undefined), listIntakeAutomations(account).catch(() => [])]);
-	const set = intake !== undefined && (intake.everyone || intake.units.length > 0 || intake.lists.length > 0) ? intake : undefined;
+	const set = intake !== undefined && (intake.everyone || intake.units.length > 0 || intake.work_groups.length > 0) ? intake : undefined;
 	return { intake: set, automation: list[0] };
 }
 
@@ -238,12 +250,13 @@ export async function partsOf(account: string): Promise<Parts> {
  */
 export async function finishTeammate(t: Teammate, options: { everyone: boolean; notify: string; external?: boolean }) {
 	const parts = await partsOf(t.account);
-	if (parts.intake === undefined && options.everyone) await putIntake({ user_id: t.account, everyone: true, units: [], lists: [] });
-	// One made before questions: add their events and the instruction that starts from the brief, keeping the rest.
+	if (parts.intake === undefined && options.everyone) await putIntake({ user_id: t.account, everyone: true, units: [], work_groups: [] });
+	// One made before questions or the rename: add their events, rename old kinds, and set the instruction that starts
+	// from the brief, keeping the rest.
 	if (parts.automation !== undefined && needsUpdate(parts.automation, options.external === true)) {
 		const outdated = intakeOutdated(parts.automation, options.external === true);
 		await updateIntakeAutomation(parts.automation.id, {
-			...(outdated.events.length > 0 ? { event_kinds: [...parts.automation.event_kinds, ...outdated.events] } : {}),
+			...(outdated.events.length > 0 || outdated.renamed.length > 0 ? { event_kinds: updatedEvents(parts.automation.event_kinds, outdated.events) } : {}),
 			...(outdated.instruction ? { instruction: INTAKE_INSTRUCTION } : {}),
 		});
 	}

@@ -1,5 +1,5 @@
 import type { Language } from "../../lib/i18n.tsx";
-import { createList, getList, putListMember, setCharter, setWorkflow, type StageOutputs, type TaskList } from "../collab/api.ts";
+import { createWorkGroup, getWorkGroup, putWorkGroupMember, setCharter, setWorkflow, type StageOutputs, type WorkGroup } from "../collab/api.ts";
 import { createTeammate, finishTeammate, getIntake, listIntakeAutomations, listTeammates, newRunnerKey, putIntake, type Teammate } from "./teammates.ts";
 
 /**
@@ -196,7 +196,7 @@ function outputsOf(outputs: TemplateOutput[], language: Language): StageOutputs 
 export type Missing = { roles: RolePlan[]; workflow: boolean; charter: boolean; people: string[] };
 
 /** Compares a plan with the list as it is, as a teammate's page does with its parts: a role whose name no agent on the list has, a workflow the list hasn't, a charter it hasn't. */
-export function missingParts(plan: TeamPlan, list: TaskList, teammates: Teammate[]): Missing {
+export function missingParts(plan: TeamPlan, list: WorkGroup, teammates: Teammate[]): Missing {
 	const template = templateOf(plan.template);
 	const onList = new Set((list.members ?? []).map((member) => member.user_id));
 	const named = new Set(teammates.filter((one) => one.state !== "removed" && onList.has(one.account)).map((one) => one.title));
@@ -239,21 +239,21 @@ function drop(tenant: string, plan: TeamPlan, store = storage()) {
  * only what's missing, so running it again on a complete team changes nothing. The plan stays in this browser until the
  * last step succeeds.
  */
-export async function makeTeam(tenant: string, plan: TeamPlan, onStep: (step: string) => void = () => {}): Promise<{ list: TaskList; teammates: Record<string, Teammate> }> {
+export async function makeTeam(tenant: string, plan: TeamPlan, onStep: (step: string) => void = () => {}): Promise<{ list: WorkGroup; teammates: Record<string, Teammate> }> {
 	keep(tenant, plan);
 	const template = templateOf(plan.template);
 	onStep("list");
 	if (plan.list === undefined) {
-		const made = await createList(plan.name, plan.ref);
+		const made = await createWorkGroup(plan.name, plan.ref);
 		plan = { ...plan, list: made.id };
 		keep(tenant, plan);
 	}
 	const id = plan.list as string;
-	let list = await getList(id);
+	let list = await getWorkGroup(id);
 	onStep("people");
 	const roles = new Map((list.members ?? []).map((member) => [member.user_id, member.role]));
-	if (roles.get(plan.lead) !== "owner") await putListMember(id, plan.lead, "owner");
-	for (const person of plan.people) if (!roles.has(person) && person !== plan.lead) await putListMember(id, person, "member");
+	if (roles.get(plan.lead) !== "owner") await putWorkGroupMember(id, plan.lead, "owner");
+	for (const person of plan.people) if (!roles.has(person) && person !== plan.lead) await putWorkGroupMember(id, person, "member");
 
 	const holders: Record<string, string> = {};
 	const made: Record<string, Teammate> = {};
@@ -268,12 +268,12 @@ export async function makeTeam(tenant: string, plan: TeamPlan, onStep: (step: st
 		} else {
 			await finishTeammate(teammate, { everyone: false, notify: plan.lead, external: role.external });
 		}
-		if (!onList.has(teammate.account)) await putListMember(id, teammate.account, "member");
+		if (!onList.has(teammate.account)) await putWorkGroupMember(id, teammate.account, "member");
 		const intake = await getIntake(teammate.account);
-		if (!intake.everyone && !intake.lists.includes(id)) await putIntake({ ...intake, user_id: teammate.account, lists: [...intake.lists, id] });
+		if (!intake.everyone && !intake.work_groups.includes(id)) await putIntake({ ...intake, user_id: teammate.account, work_groups: [...intake.work_groups, id] });
 		holders[role.key] = teammate.account;
 		made[role.key] = teammate;
-		list = await getList(id);
+		list = await getWorkGroup(id);
 	}
 	if (template.stages.length > 0 && list.workflow === undefined) {
 		onStep("workflow");
@@ -285,7 +285,7 @@ export async function makeTeam(tenant: string, plan: TeamPlan, onStep: (step: st
 		await setCharter(id, charter);
 	}
 	drop(tenant, plan);
-	return { list: await getList(id), teammates: made };
+	return { list: await getWorkGroup(id), teammates: made };
 }
 
 /** A platform agent as New team offers it: only the ones that may be teammates. */
