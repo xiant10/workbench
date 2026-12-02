@@ -212,10 +212,6 @@ test("a work group in one look: the board, a task's hand-off, Home's turn and wh
 	await people.getByRole("link", { name: "Set up" }).click();
 	await expect(page.getByTestId("teammate-teams")).toContainText("Payments");
 	await expect(page.getByTestId("teammate-teams")).toContainText("Holds Build");
-
-	// Administration's Teams tab lists the team.
-	await page.goto("/t/ten_a/admin?tab=teams");
-	await expect(page.getByRole("list", { name: "Your work groups" })).toContainText("Payments");
 });
 
 test("an agent that stopped without passing its task on is shown, and a nudge wakes it", async ({ page }) => {

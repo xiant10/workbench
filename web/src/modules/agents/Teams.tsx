@@ -1,12 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ArrowLeft, ArrowRight, Bot, Check, Cloud, Copy, KeyRound, Laptop, Loader2, Plus, UsersRound, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ArrowRight, Bot, Check, Cloud, Copy, KeyRound, Laptop, Loader2, X } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMemberName } from "../../admin/members.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar, Dialog } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { workGroupsPage, type Stage, type WorkGroup } from "../collab/api.ts";
+import { type Stage, type WorkGroup } from "../collab/api.ts";
 import { PersonPicker } from "../collab/PersonPicker.tsx";
 import { FlowDiagram, flowOf } from "../collab/WorkflowFlow.tsx";
 import { getAgentSettings } from "./api.ts";
@@ -14,62 +14,12 @@ import { connectedRunners, listTeammates, type Teammate } from "./teammates.ts";
 import { defaultAgent, isComplete, makeRunnerKeys, makeTeam, missingParts, needsRepository, planFor, type RolePlan, runnerScript, TEMPLATES, type TeamPlan, type TemplateId, templateOf, workflowOf } from "./teams.ts";
 import "./teams.css";
 
-/** Administration's Teams tab: New team, for tenant admins, who alone see Administration. */
-export function TeamsAdmin() {
-	const { t } = useI18n();
-	const { path } = useWorkspace();
-	const [adding, setAdding] = useState(false);
-	// The teams this admin is on: shared lists with a workflow.
-	const lists = useQuery({ queryKey: ["work-groups", "teams"], queryFn: () => workGroupsPage("") });
-	const teams = (lists.data?.items ?? []).filter((list) => list.has_workflow === true);
-	return (
-		<div className="card" data-testid="teams-admin">
-			<h2>
-				<UsersRound size={16} aria-hidden="true" /> {t("Work groups")}
-			</h2>
-			<p className="quiet">
-				{t("A work group is its people and agent teammates, their tasks, a workflow saying what each stage hands on, and a charter. New work group makes all of them from a template.")}
-			</p>
-			<div className="row-actions">
-				<button type="button" className="primary small" onClick={() => setAdding(true)}>
-					<Plus size={13} aria-hidden="true" /> {t("New work group")}
-				</button>
-			</div>
-			{teams.length > 0 && (
-				<ul className="rows team-list" aria-label={t("Your work groups")}>
-					{teams.map((team) => (
-						<li key={team.id} className="row">
-							<span className="row-icon accent">
-								<UsersRound size={16} aria-hidden="true" />
-							</span>
-							<div className="row-main">
-								<Link to={path(`work-groups/${team.id}`)}>{team.name}</Link>
-								<span className="quiet">
-									{t("{n} open", { n: team.counts?.open ?? 0 })} · {((team.counts?.members ?? 0) === 1 ? t("1 member") : t("{n} members", { n: team.counts?.members ?? 0 }))}
-								</span>
-							</div>
-							<Link className="button ghost small" to={path(`work-groups/${team.id}?view=people`)}>
-								{t("People")}
-							</Link>
-							<Link className="button ghost small" to={path(`work-groups/${team.id}?view=workflow`)}>
-								{t("Workflow")}
-							</Link>
-						</li>
-					))}
-				</ul>
-			)}
-			{lists.isSuccess && teams.length === 0 && <p className="quiet">{t("No work groups yet.")}</p>}
-			{adding && <NewTeamDialog onClose={() => setAdding(false)} />}
-		</div>
-	);
-}
-
 const ref = () => `team_${crypto.randomUUID().replaceAll("-", "")}`;
 
 type Step = "team" | "teammates" | "review" | "runners";
 
 /**
- * New team, in steps: the team (template, name, lead and people), its agent teammates (each one's name and where it
+ * New work group, in steps: the team (template, name, lead and people), its agent teammates (each one's name and where it
  * works), and a review of what Create makes. A team with teammates that work beside the code then connects their runners,
  * since until a runner is connected their stages' tasks wait.
  */
@@ -371,7 +321,7 @@ export function NewTeamDialog({ list, onClose }: { list?: WorkGroup; onClose(): 
 const STEP_LABELS: Record<Step, string> = { team: "Work group", teammates: "Teammates", review: "Review", runners: "Runners" };
 
 /**
- * After New team: a runner key for each teammate that works beside the code, and one script that starts all their runners
+ * After New work group: a runner key for each teammate that works beside the code, and one script that starts all their runners
  * on one machine, each in its own clone. Each teammate's row turns connected when its runner calls in.
  */
 function ConnectRunners({ team, teammates, onDone }: { team: WorkGroup; teammates: Teammate[]; onDone(): void }) {
@@ -461,7 +411,7 @@ function ConnectRunners({ team, teammates, onDone }: { team: WorkGroup; teammate
 
 const STEPS: Record<string, string> = { list: "the work group", people: "its people", role: "a teammate", workflow: "the workflow", charter: "the charter" };
 
-/** The list an unfinished plan of this name made, if any. */
+/** The work group an unfinished plan of this name made, if any. */
 function planIn(tenant: string, name: string): string | undefined {
 	try {
 		const all = JSON.parse(localStorage.getItem(`wb:team-plans:${tenant}`) ?? "[]") as TeamPlan[];
@@ -472,8 +422,8 @@ function planIn(tenant: string, name: string): string | undefined {
 }
 
 /**
- * On a team's list, for a tenant admin: what a New team that failed part way didn't make, with Finish setup, which makes only
- * those. With no plan in this browser, an admin sets the list up as a team from a template, which also makes only what's missing.
+ * On a team's work group, for a tenant admin: what a New work group that failed part way didn't make, with Finish setup, which makes only
+ * those. With no plan in this browser, an admin sets the work group up as a team from a template, which also makes only what's missing.
  */
 export function TeamSetup({ list, onDone }: { list: WorkGroup; onDone(): void }) {
 	const { t } = useI18n();
