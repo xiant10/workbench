@@ -62,13 +62,34 @@ export interface ActionType {
 	undo: boolean;
 	undo_window?: number;
 	agent: Tier;
+	/** The state it needs of the object: a core enum property and the values it needs (in) or can't have (not_in). */
+	when?: When;
 	/** Only in an agent's describe: whether this agent may apply it now with <prefix>_act. */
 	agent_applies?: boolean;
 }
 
+export interface When {
+	property: string;
+	in?: string[];
+	not_in?: string[];
+}
+
+/** What a declared when needs of an object: the property, the value it has (is), and in or not_in. */
+export interface Needs extends When {
+	is: unknown;
+}
+
+/** One enum value in one variant (empty for every variant), with its labels there. */
+export interface ValueInfo {
+	value: string;
+	variant?: string;
+	label?: string;
+	label_zh?: string;
+}
+
 export interface TenantLayer {
 	revision: number;
-	object_types?: Record<string, { values?: Record<string, string[]>; properties?: Record<string, Property>; links?: Record<string, { values?: Record<string, string[]>; properties?: Record<string, Property> }> }>;
+	object_types?: Record<string, { values?: Record<string, string[]>; value_info?: Record<string, ValueInfo[]>; properties?: Record<string, Property>; links?: Record<string, { values?: Record<string, string[]>; properties?: Record<string, Property> }> }>;
 	action_types?: Record<string, { values: Record<string, string[]> }>;
 }
 
@@ -87,6 +108,10 @@ export interface ActionState {
 	action: string;
 	allowed: boolean;
 	reason?: string;
+	/** On an allowed action: for an enum parameter, the values that can be taken on this object now. */
+	open?: Record<string, string[]>;
+	/** On an action its when refuses: what it needs. */
+	needs?: Needs;
 }
 
 export interface ObjectAnswer {
@@ -120,7 +145,31 @@ export interface SearchAnswer {
 export interface FieldError {
 	param: string;
 	code: string;
+	/** On wrong_type: the parameter's type and format. */
+	expected?: string;
+	/** On not_allowed, the values that would fit; on unknown, the action's parameters. At most 50, allowed_capped when there are more. */
+	allowed?: string[];
+	allowed_capped?: boolean;
+	/** On stale_revision: the object's current revision. */
+	revision?: number;
+	/** On wrong_state from a declared when: what it needs. */
+	needs?: Needs;
 }
+
+/** What a refusal carries beside its status and code. */
+export interface RefusalDetails {
+	errors?: FieldError[];
+	/** On stale_revision: the object's current revision. */
+	revision?: number;
+	/** On wrong_state from a declared when: what it needs. */
+	needs?: Needs;
+	/** For an unknown type, action, link or property: the known names. */
+	allowed?: string[];
+	allowed_capped?: boolean;
+}
+
+/** A module's refusal, with its details. */
+export type OntologyError = ApiError & RefusalDetails;
 
 export interface ActionRequest {
 	object?: string;
@@ -236,13 +285,15 @@ export class OntologyClient {
 		const response = await doFetch(module.url.replace(/\/+$/, "") + path, init);
 		const text = await response.text();
 		if (response.status >= 300) {
-			let error: { error?: string; message?: string; errors?: FieldError[] } = {};
+			let error: { error?: string; message?: string } & RefusalDetails = {};
 			try {
 				error = JSON.parse(text);
 			} catch {
 				// The code below says it.
 			}
-			throw Object.assign(new ApiError(response.status, error.error ?? "unavailable", error.message ?? response.statusText), { errors: error.errors });
+			const details: RefusalDetails = {};
+			for (const key of ["errors", "revision", "needs", "allowed", "allowed_capped"] as const) if (error[key] !== undefined) (details as Record<string, unknown>)[key] = error[key];
+			throw Object.assign(new ApiError(response.status, error.error ?? "unavailable", error.message ?? response.statusText), details);
 		}
 		return (text === "" ? undefined : JSON.parse(text)) as T;
 	}
@@ -441,6 +492,39 @@ export function formatValue(p: Property | undefined, value: unknown, language: L
 /** Only the actions the module says are allowed now; the module still refuses on apply. */
 export function allowedActions(object: { actions: ActionState[] }): string[] {
 	return object.actions.filter((a) => a.allowed).map((a) => a.action);
+}
+
+/** The values a parameter can take on an object now, when its entry for the action lists them. */
+export function openValues(object: { actions: ActionState[] } | undefined, action: string, param: string): string[] | undefined {
+	return object?.actions.find((a) => a.action === action && a.allowed)?.open?.[param];
+}
+
+/**
+ * An enum value's label from the type's value_info, preferring the object's variant's entry, else the value itself. A
+ * parameter's values are often a property's under another name, such as a stage's under `to`, so every property of
+ * the type is looked in, the parameter's own name first.
+ */
+export function valueLabel(d: Descriptor, type: string | undefined, name: string, value: string, variant: string | undefined, language: Language): string {
+	const info = type === undefined ? undefined : d.tenant.object_types?.[type]?.value_info;
+	if (info === undefined) return value;
+	const lists = [info[name] ?? [], ...Object.entries(info).filter(([k]) => k !== name).map(([, v]) => v)];
+	for (const list of lists) {
+		const entries = list.filter((e) => e.value === value);
+		const entry = entries.find((e) => e.variant === variant) ?? entries.find((e) => !e.variant) ?? entries[0];
+		if (entry === undefined) continue;
+		return (language === "zh" ? entry.label_zh : entry.label) ?? entry.label ?? value;
+	}
+	return value;
+}
+
+/** The choices a form offers for an enum parameter: the object's open values when it lists them, else the declared ones, labelled. */
+export function paramChoices(d: Descriptor, action: string, name: string, object: ObjectAnswer | undefined, language: Language): { value: string; label: string }[] {
+	const p = paramsOf(d, action)[name];
+	const values = openValues(object, action, name) ?? p?.values ?? [];
+	const type = d.action_types[action]?.on;
+	const variantBy = type === undefined ? undefined : d.object_types[type]?.variant_by;
+	const variant = variantBy === undefined ? undefined : (object?.properties[variantBy] as string | undefined);
+	return values.map((value) => ({ value, label: valueLabel(d, type, name, value, variant, language) }));
 }
 
 /** A form value as the parameter's type, or undefined when the field is empty. */

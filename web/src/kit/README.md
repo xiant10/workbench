@@ -44,3 +44,9 @@ One vocabulary: what a person asks is "the assistant" (助手), and "Ask the ass
 opens it everywhere; "agent" (智能体) is only where agents are set up or chosen. System text
 says 您. The workspace's `scripts/check-words.py`, in `make check`, refuses 你, a retired name
 for the assistant, and any shared word an app translates differently.
+
+`ontology.ts` and `ontology-ui.tsx` read and draw any module's ontology (the workspace's `contracts/ontology`) through
+Workbench's proxy or the app's own `/api`. A refusal is an `ApiError` that also carries what would fit: `errors` with
+`allowed` values or the `expected` format, the current `revision`, the `needs` of an action's declared state, and
+`allowed` names for an unknown one. Given the object it acts on, `ActionForm` offers an enum parameter only the values
+the object's entry lists as `open`, labelled from the type's `value_info` (`paramChoices`).

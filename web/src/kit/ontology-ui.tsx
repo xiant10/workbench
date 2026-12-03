@@ -12,6 +12,7 @@ import {
 	type FieldError,
 	formatValue,
 	type ObjectAnswer,
+	paramChoices,
 	paramsOf,
 	paramValue,
 	type Proposal,
@@ -115,10 +116,11 @@ export function ObjectTable({ descriptor, type, objects, columns, onOpen }: { de
 }
 
 /**
- * A form for one action's parameters, with the tenant layer's values for its enums. `onSubmit` gets the typed params
- * and answers the field errors to show, empty when it went through.
+ * A form for one action's parameters, with the tenant layer's values for its enums. Given the object it acts on, an
+ * enum offers only the values its entry lists as open, labelled from the type's value_info. `onSubmit` gets the typed
+ * params and answers the field errors to show, empty when it went through.
  */
-export function ActionForm({ descriptor, action, initial = {}, onSubmit, onCancel }: { descriptor: Descriptor; action: string; initial?: Record<string, unknown>; onSubmit: (params: Record<string, unknown>) => Promise<FieldError[]>; onCancel?: () => void }) {
+export function ActionForm({ descriptor, action, object, initial = {}, onSubmit, onCancel }: { descriptor: Descriptor; action: string; object?: ObjectAnswer; initial?: Record<string, unknown>; onSubmit: (params: Record<string, unknown>) => Promise<FieldError[]>; onCancel?: () => void }) {
 	const { language, t } = useI18n();
 	const params = paramsOf(descriptor, action);
 	const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(initial).map(([k, v]) => [k, v === undefined || v === null ? "" : String(v)])));
@@ -146,15 +148,16 @@ export function ActionForm({ descriptor, action, initial = {}, onSubmit, onCance
 				const id = `ontology-${action}-${name}`;
 				const error = errors.find((e) => e.param === name);
 				const set = (v: string) => setValues((old) => ({ ...old, [name]: v }));
+				const choices = p.type === "enum" ? paramChoices(descriptor, action, name, object, language) : [];
 				return (
 					<label key={name} htmlFor={id}>
 						<span>{propertyLabel(p, name, language)}</span>
-						{p.type === "enum" && (p.values ?? []).length > 0 ? (
+						{choices.length > 0 ? (
 							<select id={id} value={values[name] ?? ""} required={p.required} onChange={(e) => set(e.target.value)}>
 								<option value="" />
-								{(p.values ?? []).map((v) => (
-									<option key={v} value={v}>
-										{v}
+								{choices.map((c) => (
+									<option key={c.value} value={c.value}>
+										{c.label}
 									</option>
 								))}
 							</select>
