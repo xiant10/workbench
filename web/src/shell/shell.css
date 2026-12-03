@@ -5,3 +5,14 @@
 /* A conversation in another app: its icon says where it opens. */
 .session > a.app-conversation > svg { flex: none; color: var(--muted); }
 .session > a.app-conversation .session-when { margin-left: auto; flex: none; color: var(--muted); font-size: 0.78rem; }
+
+/* A module's unread notifications at the top of its page (modules/NewForYou.tsx). */
+.new-for-you { border: 1px solid var(--line); border-radius: 10px; padding: 0.6rem 0.8rem; margin-bottom: 1rem; background: var(--surface, transparent); }
+.new-for-you > header { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 0.35rem; }
+.new-for-you h2 { font-size: 0.85rem; margin: 0; }
+.new-for-you ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+.new-for-you li { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; }
+.new-for-you li > button { flex: none; font-size: 0.8rem; }
+.new-for-you-what { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.5rem; min-width: 0; }
+.new-for-you-what .quiet { font-size: 0.85rem; }
+.new-for-you > .link { margin-top: 0.4rem; font-size: 0.85rem; }

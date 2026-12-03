@@ -10,6 +10,7 @@ import { useWorkspace } from "../../shell/workspace.ts";
 import { claimItem, createItem, dueDay, getSettings, type Item, itemsPage, listItems, listOffers, workGroupsPage, type Status, today, updateItem, type Visibility } from "./api.ts";
 import { OfferRow, WaitingRow } from "./offers.tsx";
 import { StageChip } from "./team.tsx";
+import { NewForYou } from "../NewForYou.tsx";
 
 type View = "owned" | "claimable" | "sent" | "collaborating" | "reports";
 
@@ -173,6 +174,7 @@ export function TasksPage() {
 			<header className="page-head">
 				<h1>{t("Tasks")}</h1>
 			</header>
+			<NewForYou module="collab" />
 			{visibility !== undefined && (
 				<p className="quiet with-icon">
 					<Eye size={14} aria-hidden="true" />

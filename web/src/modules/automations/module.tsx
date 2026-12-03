@@ -3,6 +3,7 @@ import { AlarmClock } from "lucide-react";
 import type { WorkbenchModule } from "../types.ts";
 import { AutomationsPage } from "./AutomationsPage.tsx";
 import { HomeRows } from "./HomeRows.tsx";
+import { RecordName } from "./RecordName.tsx";
 
 /** What a notification from an automation means to a reader. */
 const EVENTS: Record<string, string> = {
@@ -23,6 +24,7 @@ export const automations: WorkbenchModule = {
 	routes: [{ path: "automations", element: <AutomationsPage /> }],
 	nav: [{ key: "automations", label: "Automations", to: "automations", icon: AlarmClock, unread: true }],
 	eventLabel: (kind) => EVENTS[kind] ?? kind,
+	RecordName,
 	onNotifications: (client: QueryClient) => {
 		void client.invalidateQueries({ queryKey: ["automations"] });
 		void client.invalidateQueries({ queryKey: ["automation"] });
