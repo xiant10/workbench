@@ -91,3 +91,37 @@ export function stageStep(stages: { id?: string; next?: Way[] }[], id: string | 
 	const column = id === undefined ? undefined : laid.column[id];
 	return { at: column === undefined ? -1 : column - 1, all: laid.columns, branched: true };
 }
+
+/** A stage that passes, by list order, into a stage on another way of a split: where it crosses, and where it could go instead. */
+export type Crossing = { into: string; split: string; instead: string[] };
+
+/**
+ * The stages whose default next stage is on another way of a split before them, as Fix would pass to Design when Triage splits
+ * into the two: only a stage with no ways of its own, since a way set on purpose is the owner's choice.
+ */
+export function crossings(stages: { id: string; next: Way[] }[]): Record<string, Crossing> {
+	const reach = (from: number) => {
+		const seen = new Set<string>();
+		const queue = [from];
+		while (queue.length > 0) {
+			const at = queue.shift() as number;
+			for (const way of waysOf(stages, at)) {
+				if (seen.has(way.stage)) continue;
+				seen.add(way.stage);
+				const index = stages.findIndex((each) => each.id === way.stage);
+				if (index > at) queue.push(index);
+			}
+		}
+		return seen;
+	};
+	const found: Record<string, Crossing> = {};
+	stages.forEach((stage, index) => {
+		const following = stages[index + 1];
+		if (stage.next.length > 0 || following === undefined) return;
+		const split = stages.find((each, at) => at < index && each.next.length > 1 && each.next.some((way) => way.stage === following.id) && reach(at).has(stage.id));
+		if (split === undefined) return;
+		const ahead = reach(index + 1);
+		found[stage.id] = { into: following.id, split: split.id, instead: stages.filter((each) => ahead.has(each.id)).map((each) => each.id).slice(0, 3) };
+	});
+	return found;
+}

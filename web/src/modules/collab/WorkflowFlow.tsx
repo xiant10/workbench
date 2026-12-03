@@ -106,7 +106,8 @@ export function FlowDiagram({
 	const back = lanes(stages, laid.column);
 	const columns = laid.columns + 2;
 	const canvas = useRef<HTMLDivElement>(null);
-	const lines = useLines(canvas, branched ? laid : undefined);
+	const backs: Back[] = back.map((edge) => ({ from: edge.stage.id, to: edge.stage.on_changes ?? "", text: t("{from} sends changes back to {to}", { from: edge.stage.name, to: edge.toName }) }));
+	const lines = useLines(canvas, branched ? laid : undefined, backs);
 	const drop = (index: number) => (event: DragEvent) => {
 		event.preventDefault();
 		if (dragging !== null && dragging !== index) edit?.onMove(dragging, index);
@@ -261,13 +262,19 @@ export function FlowDiagram({
 					<li
 						key={edge.stage.id}
 						className="flow-back"
+						data-back={edge.stage.id}
 						style={{ gridColumn: `${edge.to + 1} / ${edge.from + 2}`, gridRow: laid.rows + edge.row + 1, "--span": edge.from - edge.to + 1, "--depth": edge.row } as CSSProperties}
 					>
-						<span className="flow-back-line" aria-hidden="true" />
-						<span className="flow-back-label">
-							<Undo2 size={11} aria-hidden="true" />
-							{t("{from} sends changes back to {to}", { from: edge.stage.name, to: edge.toName })}
-						</span>
+						{/* On a branching workflow the lane only keeps the room: its line is drawn with the others, from card to card. */}
+						{!branched && (
+							<>
+								<span className="flow-back-line" aria-hidden="true" />
+								<span className="flow-back-label">
+									<Undo2 size={11} aria-hidden="true" />
+									{t("{from} sends changes back to {to}", { from: edge.stage.name, to: edge.toName })}
+								</span>
+							</>
+						)}
 					</li>
 				))}
 			</ol>
@@ -275,14 +282,33 @@ export function FlowDiagram({
 				<>
 					<svg className="flow-lines" width={lines.width} height={lines.height} aria-hidden="true">
 						{lines.paths.map((line) => (
-							<path key={line.key} d={line.d} />
+							<path key={line.key} d={line.d} className={line.back === true ? "back" : undefined} />
 						))}
 					</svg>
-					{lines.labels.map((label) => (
-						<span key={label.key} className="flow-way" style={{ left: label.x, top: label.y }} title={label.text}>
+					{lines.backs.map((label) => (
+						<span key={label.key} className="flow-back-way" style={{ left: label.x, top: label.y }}>
+							<Undo2 size={11} aria-hidden="true" />
 							{label.text}
 						</span>
 					))}
+					{lines.labels.map((label) =>
+						edit === undefined ? (
+							<span key={label.key} className="flow-way" style={{ left: label.x, top: label.y }} title={label.text}>
+								{label.text}
+							</span>
+						) : (
+							<button
+								key={label.key}
+								type="button"
+								className="flow-way"
+								style={{ left: label.x, top: label.y }}
+								title={t("Change where {stage} goes next", { stage: stages.find((stage) => stage.id === label.from)?.name || t("Untitled stage") })}
+								onClick={() => edit.onSelect(label.from)}
+							>
+								{label.text}
+							</button>
+						),
+					)}
 				</>
 			)}
 			</div>
@@ -290,61 +316,146 @@ export function FlowDiagram({
 	);
 }
 
-type Lines = { width: number; height: number; paths: { key: string; d: string }[]; labels: { key: string; x: number; y: number; text: string }[] };
+type Back = { from: string; to: string; text: string };
+type Label = { key: string; from: string; x: number; y: number; text: string };
+type Lines = { width: number; height: number; paths: { key: string; d: string; back?: boolean }[]; labels: Label[]; backs: Label[] };
 
 /**
- * The lines of a branching workflow, measured from where each stage was laid out: from the right of one stage, at its name,
- * to the left of the next. A split bends right after its stage, so each way's label sits on its own line in the gap.
+ * The lines of a branching workflow, measured from where each stage was laid out, and again whenever the diagram or a card
+ * changes size: a card growing, the window narrowing, or a stage added in the editor.
  */
-function useLines(canvas: { current: HTMLDivElement | null }, laid: Layout | undefined): Lines | null {
+function useLines(canvas: { current: HTMLDivElement | null }, laid: Layout | undefined, backs: Back[]): Lines | null {
 	const [lines, setLines] = useState<Lines | null>(null);
 	const edges = laid?.edges;
-	const key = JSON.stringify(edges ?? null);
+	const key = JSON.stringify([edges ?? null, backs]);
 	useLayoutEffect(() => {
 		const root = canvas.current;
 		if (root === null || edges === undefined) {
 			setLines(null);
 			return;
 		}
-		const measure = () => setLines(draw(root, edges));
+		const measure = () => setLines(draw(root, edges, backs));
 		measure();
 		const observer = new ResizeObserver(measure);
 		observer.observe(root);
+		for (const card of root.querySelectorAll("[data-flow]")) observer.observe(card);
 		return () => observer.disconnect();
-		// The edges are compared by their key, so a new array with the same lines doesn't measure again.
+		// The edges are compared by their key, so new arrays with the same lines don't measure again.
 	}, [key, canvas]);
 	return lines;
 }
 
-function draw(root: HTMLElement, edges: Edge[]): Lines {
+type Box = { id: string; left: number; right: number; top: number; bottom: number; y: number };
+type Point = [number, number];
+
+/** A square line through points with its corners rounded, and an arrowhead at its end pointing the way it comes in. */
+function route(points: Point[], radius = 9): string {
+	const clean = points.filter((point, i) => {
+		const before = points[i - 1];
+		return before === undefined || Math.abs(point[0] - before[0]) > 0.5 || Math.abs(point[1] - before[1]) > 0.5;
+	});
+	const first = clean[0];
+	const end = clean[clean.length - 1];
+	if (first === undefined || end === undefined) return "";
+	let d = `M${first[0]} ${first[1]}`;
+	for (let i = 1; i < clean.length - 1; i++) {
+		const [px, py] = clean[i - 1] as Point;
+		const [x, y] = clean[i] as Point;
+		const [nx, ny] = clean[i + 1] as Point;
+		const r = Math.min(radius, Math.hypot(x - px, y - py) / 2, Math.hypot(nx - x, ny - y) / 2);
+		d += ` L${x - Math.sign(x - px) * r} ${y - Math.sign(y - py) * r} Q${x} ${y} ${x + Math.sign(nx - x) * r} ${y + Math.sign(ny - y) * r}`;
+	}
+	d += ` L${end[0]} ${end[1]}`;
+	const before = clean[clean.length - 2] ?? end;
+	const dx = Math.sign(end[0] - before[0]);
+	const dy = Math.sign(end[1] - before[1]);
+	// The arrowhead's two arms: back from the tip, one to each side of the way it comes in.
+	const arm = (side: number): Point => [end[0] - dx * 6 + dy * 4 * side, end[1] - dy * 6 - dx * 4 * side];
+	const [l, r] = [arm(1), arm(-1)];
+	return `${d} M${l[0]} ${l[1]} L${end[0]} ${end[1]} L${r[0]} ${r[1]}`;
+}
+
+/**
+ * Routes each line square, in the gaps, around the stages. A split forks just after its stage, so each way's label sits on its
+ * own line; a join meets just before its stage; a way that would run through a stage goes along the gap above or below it.
+ * Ways back leave from under their stage, run along their own lane under every stage, and come up under the earlier one;
+ * where another stage is underneath, they go down the gap beside it instead. Bends happen only in the gaps between columns
+ * and rows, which hold no stage, so a line never runs through a card.
+ */
+function draw(root: HTMLElement, edges: Edge[], backs: Back[]): Lines {
 	const box = root.getBoundingClientRect();
-	const find = (id: string) => root.querySelector<HTMLElement>(`[data-flow="${CSS.escape(id)}"]`);
-	const anchor = (element: HTMLElement) => {
+	const grid = root.querySelector(".flow-grid");
+	const gap = (grid === null ? 0 : Number.parseFloat(getComputedStyle(grid).columnGap)) || 40;
+	const boxes = new Map<string, Box>();
+	for (const element of root.querySelectorAll<HTMLElement>("[data-flow]")) {
 		const rect = element.getBoundingClientRect();
 		const head = element.querySelector(".flow-node-head")?.getBoundingClientRect() ?? rect;
-		return { left: rect.left - box.left, right: rect.right - box.left, y: head.top + head.height / 2 - box.top };
-	};
+		const id = element.dataset.flow ?? "";
+		boxes.set(id, { id, left: rect.left - box.left, right: rect.right - box.left, top: rect.top - box.top, bottom: rect.bottom - box.top, y: head.top + head.height / 2 - box.top });
+	}
+	const all = [...boxes.values()];
+	const pad = 6;
+	const fork = 14;
+	// Whether a level run at y from x1 to x2 would cross a stage other than its two ends.
+	const blocked = (y: number, x1: number, x2: number, ends: string[]) => all.some((other) => !ends.includes(other.id) && other.left < x2 && other.right > x1 && y > other.top - pad && y < other.bottom + pad);
 	const paths: Lines["paths"] = [];
-	const labels: Lines["labels"] = [];
+	const labels: Label[] = [];
 	for (const edge of edges) {
-		const from = find(edge.from);
-		const to = find(edge.to);
-		if (from === null || to === null) continue;
-		const a = anchor(from);
-		const b = anchor(to);
+		const a = boxes.get(edge.from);
+		const b = boxes.get(edge.to);
+		if (a === undefined || b === undefined) continue;
+		const ends = [a.id, b.id];
 		const x1 = a.right + 2;
 		const x2 = b.left - 2;
-		const bend = Math.min(x2 - x1, 40);
-		const key = `${edge.from}>${edge.to}`;
-		const head = `M${x2 - 6} ${b.y - 4} L${x2} ${b.y} L${x2 - 6} ${b.y + 4}`;
-		if (Math.abs(a.y - b.y) < 1) {
-			paths.push({ key, d: `M${x1} ${a.y} H${x2} ${head}` });
-		} else if (edge.when !== undefined) {
-			paths.push({ key, d: `M${x1} ${a.y} C${x1 + bend / 2} ${a.y} ${x1 + bend / 2} ${b.y} ${x1 + bend} ${b.y} H${x2} ${head}` });
+		const near = x1 + Math.min(fork, (x2 - x1) / 2);
+		const far = x2 - Math.min(fork, (x2 - x1) / 2);
+		let run: number;
+		let points: Point[];
+		if (Math.abs(a.y - b.y) < 8 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 12 && !blocked(b.y, x1, x2, ends)) {
+			// Nearly level, as into done, whose pill is shorter than a card's head: one straight line at the next one's height.
+			run = b.y;
+			points = [[x1, b.y], [x2, b.y]];
+		} else if (!blocked(b.y, near, x2, ends) && (edge.when !== undefined || blocked(a.y, x1, far, ends))) {
+			run = b.y;
+			points = [[x1, a.y], [near, a.y], [near, b.y], [x2, b.y]];
+		} else if (edge.when === undefined && !blocked(a.y, x1, far, ends)) {
+			// A join keeps its stage's row and meets the others just before the next stage.
+			run = a.y;
+			points = [[x1, a.y], [far, a.y], [far, b.y], [x2, b.y]];
 		} else {
-			paths.push({ key, d: `M${x1} ${a.y} H${x2 - bend} C${x2 - bend / 2} ${a.y} ${x2 - bend / 2} ${b.y} ${x2} ${b.y} ${head}` });
+			// Both rows are blocked: along the gap above or below a stage in the way, whichever is clear and nearest the middle.
+			const between = all.filter((other) => !ends.includes(other.id) && other.left < far && other.right > near);
+			const middle = (a.y + b.y) / 2;
+			const channels = between
+				.flatMap((other) => [other.bottom + pad + 2, other.top - pad - 2])
+				.filter((y) => y > 2 && !blocked(y, near, far, ends))
+				.sort((p, q) => Math.abs(p - middle) - Math.abs(q - middle));
+			run = channels[0] ?? Math.max(a.y, ...between.map((other) => other.bottom)) + pad + 2;
+			points = [[x1, a.y], [near, a.y], [near, run], [far, run], [far, b.y], [x2, b.y]];
 		}
-		if (edge.when !== undefined) labels.push({ key, x: (x1 + x2) / 2, y: b.y, text: edge.when });
+		paths.push({ key: `${edge.from}>${edge.to}`, d: route(points) });
+		// A way's label sits in the gap right after its stage, past the fork, on the row its line runs along.
+		if (edge.when !== undefined) labels.push({ key: `${edge.from}>${edge.to}`, from: edge.from, x: (near + x1 + Math.min(x2 - x1, gap)) / 2, y: run, text: edge.when });
 	}
-	return { width: root.scrollWidth, height: root.scrollHeight, paths, labels };
+	const lanes: Label[] = [];
+	for (const back of backs) {
+		const a = boxes.get(back.from);
+		const b = boxes.get(back.to);
+		const lane = root.querySelector<HTMLElement>(`[data-back="${CSS.escape(back.from)}"]`)?.getBoundingClientRect();
+		if (a === undefined || b === undefined || lane === undefined) continue;
+		const y = lane.top + lane.height / 2 - box.top;
+		const ends = [a.id, b.id];
+		// Straight down from under a stage's middle when nothing is below it, else down the gap beside it.
+		const clear = (card: Box) => {
+			const x = (card.left + card.right) / 2;
+			return !all.some((other) => !ends.includes(other.id) && other.left < x && other.right > x && other.top > card.bottom && other.top < y);
+		};
+		const leave: Point[] = clear(a) ? [[(a.left + a.right) / 2, a.bottom + 2]] : [[a.left - 2, a.bottom - 16], [a.left - gap / 2, a.bottom - 16]];
+		const reach: Point[] = clear(b) ? [[(b.left + b.right) / 2, b.bottom + 2]] : [[b.right + gap / 2, b.bottom - 16], [b.right + 2, b.bottom - 16]];
+		const down = (leave[leave.length - 1] as Point)[0];
+		const up = (reach[0] as Point)[0];
+		paths.push({ key: `${back.from}<${back.to}`, d: route([...leave, [down, y], [up, y], ...reach]), back: true });
+		lanes.push({ key: `${back.from}<${back.to}`, from: back.from, x: (down + up) / 2, y, text: back.text });
+	}
+	return { width: root.scrollWidth, height: root.scrollHeight, paths, labels, backs: lanes };
 }

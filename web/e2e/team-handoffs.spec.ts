@@ -24,14 +24,16 @@ test("an owner adds a required output, and a member reads it and the charter", a
 	await serve(page, w);
 	await page.goto(`/t/ten_a/work-groups/${list.id}`);
 	await page.getByRole("tab", { name: "Workflow and charter" }).click();
-	await page.getByRole("button", { name: "Edit workflow" }).click();
+	await page.getByRole("link", { name: "Edit workflow" }).click();
 	await page.getByRole("button", { name: "Edit Test" }).click();
 	await page.getByRole("button", { name: "Add an output to Test" }).click();
 	await page.getByLabel("Output 1 of Test", { exact: true }).fill("Test result");
 	await page.getByLabel("Kind of output 1 of Test").selectOption("choice");
 	await page.getByLabel("Values of output 1 of Test").fill("passed, failed");
 	await page.getByRole("button", { name: "Save", exact: true }).click();
-	await expect(page.getByRole("dialog")).toHaveCount(0);
+	// The editor is its own page, and saving goes back to the work group's workflow.
+	await expect(page.locator(".wf-editor")).toHaveCount(0);
+	await expect(page).toHaveURL(new RegExp(`/work-groups/${list.id}\\?view=workflow$`));
 	const test = list.workflow?.stages[1]?.outputs;
 	expect(test).toEqual({ type: "object", properties: { test_result: { type: "string", title: "Test result", enum: ["passed", "failed"] } }, order: ["test_result"], required: ["test_result"] });
 	// Build's output, saved before, kept its key.
@@ -45,7 +47,7 @@ test("an owner adds a required output, and a member reads it and the charter", a
 	await expect(summary).toContainText("Test hands on: Test result (required)");
 	await expect(summary).toContainText("Build hands on: Pull request (required)");
 	await expect(page.getByLabel("Charter")).toContainText("Small pull requests.");
-	await expect(page.getByRole("button", { name: "Edit workflow" })).toHaveCount(0);
+	await expect(page.getByRole("link", { name: "Edit workflow" })).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "Edit charter" })).toHaveCount(0);
 });
 

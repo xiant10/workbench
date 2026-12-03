@@ -56,18 +56,24 @@ button.flow-node:hover { border-color: var(--line-strong); box-shadow: var(--sha
 .flow-output { display: inline-flex; align-items: center; gap: 0.2rem; font-size: 0.74rem; padding: 0.06rem 0.45rem; border-radius: 6px; border: 1px dashed var(--line-strong); color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flow-output.required { border: 1px solid transparent; background: var(--accent-soft); color: var(--accent); font-weight: 550; }
 .flow-guide { font-size: 0.78rem; color: var(--muted); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.flow-skip { display: inline-flex; align-items: center; gap: 0.25rem; align-self: flex-start; max-width: 100%; font-size: 0.72rem; color: var(--warn); background: var(--warn-soft); border-radius: 6px; padding: 0.06rem 0.4rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-skip { display: inline-flex; align-items: center; gap: 0.25rem; align-self: flex-start; max-width: 100%; font-size: 0.72rem; color: var(--warn); background: var(--warn-soft); border-radius: 6px; padding: 0.06rem 0.4rem; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.flow-skip > svg { display: inline; vertical-align: -1px; margin-right: 0.2rem; }
 
 /* A way back: from under one stage to under an earlier one, in its own lane. */
 /* A branching workflow: wider gaps for each way's label, rows for the ways, and its lines drawn over the grid. */
 .flow-canvas { position: relative; min-width: min-content; }
-.flow.branched { --flow-gap: 6.5rem; --flow-row-gap: 1.1rem; }
-.flow.branched.compact { --flow-gap: 6.5rem; --flow-row-gap: 0.8rem; }
+.flow.branched { --flow-gap: 7.5rem; --flow-row-gap: 1.1rem; }
+.flow.branched.compact { --flow-gap: 7rem; --flow-row-gap: 0.8rem; }
 .flow-arrow.bare { pointer-events: none; }
-.flow-arrow.bare .flow-insert { pointer-events: auto; left: 0.9rem; top: calc(50% + 1.1rem); }
+.flow-arrow.bare .flow-insert { pointer-events: auto; left: calc(50% + 0.45rem); top: calc(50% + 1.7rem); }
 .flow-lines { position: absolute; inset: 0 auto auto 0; pointer-events: none; overflow: visible; }
 .flow-lines path { fill: none; stroke: var(--line-strong); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.flow-way { position: absolute; translate: -50% -50%; max-width: calc(var(--flow-gap) - 0.5rem); padding: 0.05rem 0.4rem; border-radius: 999px; border: 1px solid var(--line); background: var(--flow-bg); color: var(--text); font-size: 0.7rem; font-weight: 550; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: auto; }
+.flow-lines path.back { stroke: var(--warn); stroke-dasharray: 4 4; opacity: 0.8; }
+.flow-back-way { position: absolute; translate: -50% -50%; display: inline-flex; align-items: center; gap: 0.25rem; padding: 0 0.45rem; background: var(--flow-bg); color: var(--warn); font-size: 0.72rem; font-weight: 550; white-space: nowrap; pointer-events: none; }
+/* A way's label wraps to two lines rather than cut its when short; in the editor it opens its stage's ways. */
+.flow-way { position: absolute; translate: -50% -50%; max-width: calc(var(--flow-gap) - 1.4rem); padding: 0.1rem 0.45rem; border-radius: 8px; border: 1px solid var(--line); background: var(--flow-bg); color: var(--text); font: inherit; font-size: 0.7rem; font-weight: 550; line-height: 1.25; text-align: center; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; pointer-events: auto; min-height: 0; height: auto; }
+button.flow-way { cursor: pointer; }
+button.flow-way:hover, button.flow-way:focus-visible { border-color: var(--accent); color: var(--accent); }
 
 .flow-back { position: relative; height: var(--flow-lane); pointer-events: none; }
 .flow-back:first-of-type { margin-top: 0.2rem; }
@@ -83,15 +89,18 @@ button.flow-node:hover { border-color: var(--line-strong); box-shadow: var(--sha
 .flow-facts li { display: inline-flex; align-items: center; gap: 0.3rem; }
 
 /* The editor. */
-.dialog.wf-editor { max-width: min(1180px, 100%); height: min(880px, calc(100dvh - 2rem)); padding: 0; gap: 0; overflow: hidden; }
-.wf-head { display: flex; align-items: center; gap: 0.6rem; padding: 0.85rem 1.25rem; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+/* The editor's own page: the canvas above, the picked stage's panel below it scrolling on its own, and Save always in view. */
+.page.wf-page { padding: 0; gap: 0; overflow: hidden; }
+.wf-page section { margin-top: 0; }
+.wf-head { display: flex; align-items: center; gap: 0.6rem 1rem; padding: 0.85rem clamp(1rem, 3vw, 2.5rem); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.wf-head h2 { margin: 0; }
 .wf-head h2 { display: inline-flex; align-items: center; gap: 0.45rem; }
 .wf-head .quiet { font-size: 0.85rem; }
 .wf-attention { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--danger); background: var(--danger-soft); border: 0; border-radius: 999px; padding: 0.2rem 0.6rem; font-size: 0.8rem; font-weight: 550; min-height: 0; }
-.wf-canvas { --dot: color-mix(in srgb, var(--line-strong) 70%, transparent); flex: none; max-height: 52%; overflow: auto; padding: 1.4rem 1.25rem 0.9rem; background-color: var(--sunken); background-image: radial-gradient(var(--dot) 1px, transparent 1.2px); background-size: 18px 18px; border-bottom: 1px solid var(--line); }
+.wf-canvas { --dot: color-mix(in srgb, var(--line-strong) 70%, transparent); flex: none; max-height: 58%; overflow: auto; padding: 1.6rem clamp(1rem, 3vw, 2.5rem) 0.9rem; background-color: var(--sunken); background-image: radial-gradient(var(--dot) 1px, transparent 1.2px); background-size: 18px 18px; border-bottom: 1px solid var(--line); }
 .wf-canvas .flow { --flow-bg: var(--sunken); }
 .wf-hint { margin: 0.5rem 0 0; font-size: 0.76rem; color: var(--muted); }
-.wf-panel { flex: 1; min-height: 0; overflow-y: auto; padding: 1.1rem 1.25rem 1.25rem; display: flex; flex-direction: column; gap: 1rem; }
+.wf-panel { flex: 1; min-height: 0; overflow-y: auto; padding: 1.1rem clamp(1rem, 3vw, 2.5rem) 1.25rem; display: flex; flex-direction: column; gap: 1rem; }
 .wf-panel-head { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
 .wf-panel-head h3 { margin: 0; font-size: 0.98rem; font-weight: 650; }
 .wf-panel-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 1.25rem 2rem; align-items: start; }
@@ -101,7 +110,7 @@ button.flow-node:hover { border-color: var(--line-strong); box-shadow: var(--sha
 .wf-section label.with-label { flex-direction: row; align-items: center; }
 .wf-section textarea { resize: vertical; min-height: 4.2rem; }
 .wf-help { font-size: 0.78rem; color: var(--muted); margin: -0.35rem 0 0; }
-.wf-foot { display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem 1.25rem; border-top: 1px solid var(--line); background: var(--surface); }
+.wf-foot { flex: none; display: flex; align-items: center; gap: 0.5rem; padding: 0.75rem clamp(1rem, 3vw, 2.5rem); border-top: 1px solid var(--line); background: var(--surface); }
 
 .wf-holders { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .wf-holder { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.15rem 0.2rem 0.15rem 0.2rem; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 0.85rem; color: var(--text); }
@@ -130,16 +139,31 @@ button.flow-node:hover { border-color: var(--line-strong); box-shadow: var(--sha
 
 @media (max-width: 760px) {
 	.wf-panel-grid { grid-template-columns: minmax(0, 1fr); }
-	.dialog.wf-editor { height: calc(100dvh - 1rem); }
 	.wf-canvas { max-height: 45%; }
 	.wf-output { grid-template-columns: minmax(0, 1fr) auto; }
 	.wf-output > select { grid-column: 1; }
 }
 .wf-section-field { display: flex; flex-direction: column; gap: 0.4rem; }
 .wf-ways { display: flex; flex-direction: column; gap: 0.4rem; }
-.wf-way { display: grid; grid-template-columns: 9rem minmax(0, 1fr) auto; gap: 0.4rem; align-items: center; }
+.wf-way { display: grid; grid-template-columns: auto auto minmax(8rem, 1fr) auto; gap: 0.5rem; align-items: center; padding-left: 1.45rem; }
+.wf-way-when { font-size: 0.82rem; color: var(--muted); }
+/* Where a stage goes next: a section of its own, across the panel, said as sentences. */
+.wf-section-stack { display: flex; flex-direction: column; gap: 1.25rem; min-width: 0; }
+.wf-route { padding: 0.9rem 1rem; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, var(--sunken) 55%, var(--surface)); }
+.wf-route-line { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin: 0; font-size: 0.88rem; color: var(--text); }
+.wf-route-line > svg { flex: none; color: var(--muted); }
+.wf-route-line > select, .wf-way > select { width: auto; min-width: 9rem; max-width: 16rem; }
+.wf-route-line > input { flex: 1; min-width: 12rem; }
+.wf-route-choice { display: flex; flex-direction: column; gap: 0.5rem; }
+.wf-route-choice > .wf-help, .wf-route-choice > button { margin-left: 1.45rem; }
 .task-workflow .flow { margin: 0 -0.15rem; }
 .flow-norunner { align-self: flex-start;  display: inline-flex; align-items: center; gap: 0.2rem; font-size: 0.7rem; font-weight: 600; color: var(--warn); background: var(--warn-soft); border-radius: 6px; padding: 0.02rem 0.35rem; white-space: nowrap; }
 .flow-node:has(.flow-norunner) { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
 .runner-waiting { display: flex; align-items: flex-start; gap: 0.45rem; margin: 0.5rem 0 0; padding: 0.5rem 0.7rem; border-radius: 10px; background: var(--warn-soft); color: var(--text); font-size: 0.85rem; line-height: 1.4; }
 .runner-waiting > svg { flex: none; margin-top: 0.15rem; color: var(--warn); }
+/* A stage that would cross into another way of a split: a warning that doesn't block Save, with where to send it instead. */
+.wf-attention.warn { color: var(--warn); background: var(--warn-soft); }
+.wf-crossing { flex-basis: 100%; display: flex; flex-direction: column; gap: 0.45rem; margin: 0.2rem 0 0 1.45rem; padding: 0.6rem 0.75rem; border-radius: 10px; background: var(--warn-soft); color: var(--text); font-size: 0.84rem; line-height: 1.4; }
+.wf-crossing p { display: flex; align-items: flex-start; gap: 0.45rem; margin: 0; }
+.wf-crossing p > svg { flex: none; margin-top: 0.15rem; color: var(--warn); }
+.wf-crossing-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding-left: 1.4rem; }

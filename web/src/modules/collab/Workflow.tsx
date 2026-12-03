@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, CircleDot, Crown, FastForward, Route, Undo2 } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar, Menu, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
@@ -10,7 +11,7 @@ import { usePeople } from "./usePeople.ts";
 import { RunnerWaiting, useNoRunner } from "./runners.tsx";
 import { StageHandoff } from "./team.tsx";
 import { AgentWorkRow, useAgentWork } from "./agentWork.tsx";
-import { mustAgree, WorkflowEditor } from "./WorkflowEditor.tsx";
+import { mustAgree } from "./WorkflowEditor.tsx";
 import { FlowDiagram, flowOf } from "./WorkflowFlow.tsx";
 import { stageStep } from "./layout.ts";
 
@@ -18,7 +19,7 @@ import { stageStep } from "./layout.ts";
 export function WorkGroupWorkflow({ list, isOwner, onSaved, counts }: { list: WorkGroup; isOwner: boolean; onSaved(): void; counts?: Record<string, number> }) {
 	const { t } = useI18n();
 	const { name } = usePeople();
-	const [editing, setEditing] = useState(false);
+	const { path } = useWorkspace();
 	const noRunner = useNoRunner();
 	const workflow = list.workflow;
 	if (workflow === undefined && !isOwner) return null;
@@ -41,10 +42,10 @@ export function WorkGroupWorkflow({ list, isOwner, onSaved, counts }: { list: Wo
 				)}
 				<span className="spacer" />
 				{isOwner && (
-					<button type="button" className={workflow === undefined ? "primary small" : "ghost small"} onClick={() => setEditing(true)}>
+					<Link className={`button ${workflow === undefined ? "primary small" : "ghost small"}`} to={path(`work-groups/${list.id}/workflow`)}>
 						<Route size={14} aria-hidden="true" />
 						{t(workflow === undefined ? "Set up a workflow" : "Edit workflow")}
-					</button>
+					</Link>
 				)}
 			</div>
 			{workflow !== undefined && <HoldingBanner list={list} workflow={workflow} onSaved={onSaved} />}
@@ -56,7 +57,6 @@ export function WorkGroupWorkflow({ list, isOwner, onSaved, counts }: { list: Wo
 					<RunnerWaiting holders={stalled.flatMap((stage) => stage.holders)} stages={stalled.map((stage) => stage.name)} noRunner={noRunner} />
 				</>
 			)}
-			{editing && <WorkflowEditor list={list} onClose={() => setEditing(false)} onSaved={onSaved} />}
 		</section>
 	);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layout } from "./layout.ts";
+import { crossings, layout } from "./layout.ts";
 
 const line = [{ id: "build" }, { id: "review" }, { id: "test" }];
 
@@ -52,5 +52,29 @@ describe("layout", () => {
 		const laid = layout([{ id: "a", next: [{ stage: "c" }] }, { id: "b" }, { id: "c" }]);
 		expect(laid.column.b).toBe(1);
 		expect(laid.row.b).toBe(1);
+	});
+});
+
+describe("crossings", () => {
+	const stages = (fix: { stage: string }[] = []) => [
+		{ id: "triage", next: [{ stage: "fix", when: "it's a bug" }, { stage: "design", when: "it's a feature" }] },
+		{ id: "fix", next: fix },
+		{ id: "design", next: [] },
+		{ id: "build", next: [] },
+		{ id: "review", next: [] },
+		{ id: "ship", next: [] },
+	];
+
+	it("finds a stage that would pass by order into another way of a split, with where its ways could meet", () => {
+		expect(crossings(stages())).toEqual({ fix: { into: "design", split: "triage", instead: ["build", "review", "ship"] } });
+	});
+
+	it("leaves a stage whose way was set, even to the same stage", () => {
+		expect(crossings(stages([{ stage: "review" }]))).toEqual({});
+		expect(crossings(stages([{ stage: "design" }]))).toEqual({});
+	});
+
+	it("finds nothing on a workflow without a split", () => {
+		expect(crossings([{ id: "a", next: [] }, { id: "b", next: [] }, { id: "c", next: [] }])).toEqual({});
 	});
 });

@@ -12,6 +12,7 @@ import { SendDialog } from "./SendDialog.tsx";
 import { SessionTaskChip } from "./TaskChip.tsx";
 import { TaskPage } from "./TaskPage.tsx";
 import { TasksPage } from "./TasksPage.tsx";
+import { WorkflowEditPage } from "./WorkflowEditor.tsx";
 import { usePeople } from "./usePeople.ts";
 
 /** A person's name from collab's directory, for the shell's drafts. */
@@ -34,6 +35,7 @@ export const collab: WorkbenchModule = {
 		{ path: "tasks/:id", element: <TaskPage /> },
 		{ path: "work-groups", element: <WorkGroupsPage /> },
 		{ path: "work-groups/:id", element: <WorkGroupPage /> },
+		{ path: "work-groups/:id/workflow", element: <WorkflowEditPage /> },
 		// Work groups were shared lists, then teams: their old links still open them.
 		{ path: "lists", element: <OldLink /> },
 		{ path: "lists/:id", element: <OldLink /> },
