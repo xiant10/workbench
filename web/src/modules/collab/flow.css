@@ -30,6 +30,12 @@ button.flow-node { cursor: pointer; height: auto; }
 button.flow-node:hover { border-color: var(--line-strong); box-shadow: var(--shadow); background: var(--surface); }
 .flow-node.current, .flow-node.selected, button.flow-node.selected:hover { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .flow-node.passed { opacity: 0.62; }
+/* On a task: the stage it's at is filled, the ones still ahead are drawn lighter, and the arrows it has come along are coloured. */
+.flow-node.current { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); border-width: 2px; box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow); }
+.flow-node.current .flow-name { color: var(--accent); }
+.flow-node.ahead { border-style: dashed; border-color: var(--line-strong); background: transparent; box-shadow: none; }
+.flow-node.ahead .flow-name, .flow-node.ahead .flow-holders { color: var(--muted); }
+.flow-arrow.reached line, .flow-arrow.reached path { stroke: var(--accent); stroke-width: 2; }
 .flow-node.invalid { border-color: var(--danger); }
 .flow-node.invalid.selected { box-shadow: 0 0 0 3px var(--danger-soft); }
 .flow-node-head { display: flex; align-items: center; gap: 0.45rem; min-width: 0; min-height: 1.3rem; }
@@ -39,7 +45,7 @@ button.flow-node:hover { border-color: var(--line-strong); box-shadow: var(--sha
 .flow-name { flex: 1; min-width: 0; font-weight: 620; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flow.compact .flow-name { font-size: 0.85rem; }
 .flow-count { flex: none; font-size: 0.72rem; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 0.05rem 0.45rem; }
-.flow-here { flex: none; font-size: 0.68rem; font-weight: 650; color: var(--on-accent); background: var(--accent); border-radius: 999px; padding: 0.05rem 0.45rem; text-transform: uppercase; letter-spacing: 0.03em; }
+.flow-here { flex: none; font-size: 0.72rem; font-weight: 650; color: var(--on-accent); background: var(--accent); border-radius: 999px; padding: 0.05rem 0.45rem; text-transform: uppercase; letter-spacing: 0.03em; }
 .flow-problem { flex: none; color: var(--danger); }
 .flow-holders { display: flex; flex-wrap: wrap; gap: 0.3rem 0.65rem; font-size: 0.82rem; color: var(--text); }
 .flow-holder { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 0; }

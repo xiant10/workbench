@@ -37,6 +37,9 @@ export function StageChip({ item, withList }: { item: Item; withList?: boolean }
 			</span>
 			{withList === true && list.data !== undefined && <span className="stage-chip-list">{list.data.name} ·</span>}
 			{stage.name}
+			<span className="stage-chip-n">
+				{at + 1}/{stages.length}
+			</span>
 			{(item.rounds ?? 0) > 0 && (
 				<span className="stage-chip-back" title={t("Went back {n} times", { n: item.rounds ?? 0 })}>
 					<Undo2 size={10} aria-hidden="true" />

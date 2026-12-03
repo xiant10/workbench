@@ -106,7 +106,7 @@ export function FlowDiagram({
 		setOver(null);
 	};
 	const arrow = (after: number) => (
-		<span className="flow-arrow" aria-hidden={edit === undefined ? "true" : undefined}>
+		<span className={`flow-arrow${at >= 0 && after <= at ? " reached" : ""}`} aria-hidden={edit === undefined ? "true" : undefined}>
 			<svg viewBox="0 0 40 10" preserveAspectRatio="none" aria-hidden="true">
 				<line x1="0" y1="5" x2="36" y2="5" />
 				<path d="M33 1 L39 5 L33 9" />
@@ -137,7 +137,7 @@ export function FlowDiagram({
 				</li>
 				{stages.map((stage, index) => {
 					const problems = edit?.problems[stage.id] ?? [];
-					const state = index === at ? " current" : at >= 0 && index < at ? " passed" : "";
+					const state = index === at ? " current" : at >= 0 && index < at ? " passed" : at >= 0 ? " ahead" : "";
 					const body = (
 						<>
 							<span className="flow-node-head">
@@ -147,7 +147,8 @@ export function FlowDiagram({
 								<strong className="flow-name">{stage.name || t("Untitled stage")}</strong>
 								{counts !== undefined && (counts[stage.id] ?? 0) > 0 && <span className="flow-count">{t("{n} open", { n: counts[stage.id] ?? 0 })}</span>}
 								{problems.length > 0 && <AlertCircle size={14} className="flow-problem" aria-label={problems.join(". ")} />}
-								{index === at && <span className="flow-here">{t("Here")}</span>}
+								{/* On the task page the line above the flow names the stage, so the compact flow leaves the room to its name. */}
+								{index === at && compact !== true && <span className="flow-here">{t("Here")}</span>}
 							</span>
 							<span className="flow-holders">
 								{stage.holders.filter((holder) => holder !== "").length === 0 ? (

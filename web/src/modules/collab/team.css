@@ -3,9 +3,10 @@
 /* Where a task stands: its route as dots, then its stage. */
 .stage-chip { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 0.12rem 0.55rem 0.12rem 0.45rem; white-space: nowrap; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; }
 .stage-chip-steps { display: inline-flex; gap: 2px; }
-.stage-chip-steps i { width: 5px; height: 5px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 30%, transparent); }
+.stage-chip-steps i { width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 30%, transparent); }
 .stage-chip-steps i.passed { background: color-mix(in srgb, var(--accent) 65%, transparent); }
-.stage-chip-steps i.here { background: var(--accent); width: 10px; border-radius: 3px; }
+.stage-chip-steps i.here { background: var(--accent); width: 14px; border-radius: 4px; }
+.stage-chip-n { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
 .stage-chip-list { color: var(--muted); font-weight: 500; }
 .stage-chip-back { display: inline-flex; align-items: center; gap: 0.15rem; font-size: 0.72rem; font-weight: 600; color: var(--warn); }
 
@@ -128,3 +129,15 @@
 .agent-holds { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; }
 .agent-holds li { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: 0.88rem; }
 .agent-work-row .agent-stop { color: var(--danger); }
+
+/* The task page's line for where the task is, above its workflow. */
+.stage-now { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem 0.75rem; padding: 0.6rem 0.8rem; margin-bottom: 0.6rem; border-radius: 12px; background: var(--accent-soft); border-left: 4px solid var(--accent); }
+.stage-now-step { font-size: 0.72rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent); }
+.stage-now-name { font-size: 1.08rem; font-weight: 680; color: var(--text); }
+.stage-now-who { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.88rem; color: var(--text); }
+.stage-now .quiet { font-size: 0.85rem; }
+.stage-now-back { display: inline-flex; align-items: center; gap: 0.2rem; font-size: 0.8rem; font-weight: 600; color: var(--warn); }
+.stage-now-bar { display: inline-flex; gap: 3px; margin-left: auto; }
+.stage-now-bar i { width: 22px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.stage-now-bar i.passed { background: color-mix(in srgb, var(--accent) 60%, transparent); }
+.stage-now-bar i.here { background: var(--accent); }

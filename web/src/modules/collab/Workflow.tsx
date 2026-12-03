@@ -2,9 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, CircleDot, Crown, FastForward, Route, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { useI18n } from "../../lib/i18n.tsx";
-import { Menu, useFeedback } from "../../lib/ui.tsx";
+import { Avatar, Menu, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { advanceItem, getWorkGroup, type Item, outputProblems, putAtStage, setHolding, type Stage, type WorkGroup, type Workflow } from "./api.ts";
+import { advanceItem, getWorkGroup, type Item, listHandoffs, outputProblems, putAtStage, setHolding, type Stage, type WorkGroup, type Workflow } from "./api.ts";
 import { formOutput } from "./outputs.ts";
 import { usePeople } from "./usePeople.ts";
 import { RunnerWaiting, useNoRunner } from "./runners.tsx";
@@ -113,6 +113,39 @@ function useHolders() {
 	return (stage: Stage) => stage.holders.map(name).join(" / ");
 }
 
+/** The one line that says where a task is: its stage, how far along, who has it and since when. */
+function StageNow({ stages, stage, who, since, rounds, maxRounds }: { stages: Stage[]; stage: Stage; who: string[]; since?: string; rounds: number; maxRounds: number }) {
+	const { t, ago } = useI18n();
+	const { name } = usePeople();
+	const at = stages.findIndex((each) => each.id === stage.id);
+	return (
+		<div className="stage-now">
+			<span className="stage-now-step">{t("Stage {n} of {all}", { n: at + 1, all: stages.length })}</span>
+			<strong className="stage-now-name">{stage.name}</strong>
+			{who.length > 0 && (
+				<span className="stage-now-who">
+					{who.slice(0, 3).map((id) => (
+						<Avatar key={id} name={name(id)} size={20} />
+					))}
+					{t("with {name}", { name: who.map(name).join(", ") })}
+				</span>
+			)}
+			{since !== undefined && <span className="quiet">{t("Since {when}", { when: ago(Date.parse(since)) })}</span>}
+			{rounds > 0 && (
+				<span className="stage-now-back" title={t("Went back {n} of {max} times.", { n: rounds, max: maxRounds })}>
+					<Undo2 size={12} aria-hidden="true" />
+					{rounds}
+				</span>
+			)}
+			<span className="stage-now-bar" aria-hidden="true">
+				{stages.map((each, i) => (
+					<i key={each.id ?? i} className={i < at ? "passed" : i === at ? "here" : ""} />
+				))}
+			</span>
+		</div>
+	);
+}
+
 /** Where a task stands on its list's workflow, and its holder's two ways on: pass, or send back with what to fix. */
 export function TaskWorkflow({ item }: { item: Item }) {
 	const { t, describe } = useI18n();
@@ -120,6 +153,8 @@ export function TaskWorkflow({ item }: { item: Item }) {
 	const { me } = useWorkspace();
 	const { name } = usePeople();
 	const client = useQueryClient();
+	// The same read StageHandoff makes: the latest move to the task's stage says since when it's there.
+	const handoffs = useQuery({ queryKey: ["handoffs", item.id, item.version], queryFn: () => listHandoffs(item.id), enabled: item.workflow?.stage != null, staleTime: 30_000 });
 	// The note form is for sending back with what to fix, for skipping ahead with why, or for passing a stage that owes outputs.
 	const [noting, setNoting] = useState<{ result: "changes" } | { result: "pass"; to: string; name: string; skips: string } | { result: "outputs"; name: string } | null>(null);
 	const [note, setNote] = useState("");
@@ -162,15 +197,12 @@ export function TaskWorkflow({ item }: { item: Item }) {
 	if (closed) return null;
 	return (
 		<section className="task-workflow" aria-label={t("Workflow")}>
+			{stage !== null && <StageNow stages={workflow.stages} stage={stage} who={item.owners.length > 0 ? item.owners : stage.holders} since={handoffs.data?.findLast((handoff) => handoff.to_stage === stage.id)?.at} rounds={place.rounds} maxRounds={workflow.rounds} />}
 			<FlowDiagram compact stages={flowOf(workflow.stages)} current={stage?.id ?? undefined} autoStart={workflow.auto_start} noRunner={noRunner} />
 			{stage !== null && <RunnerWaiting holders={item.owners.length > 0 ? item.owners : stage.holders} stages={[stage.name]} noRunner={noRunner} />}
 			{stage !== null ? (
 				<>
-					<p className="quiet">
-						{t("At {stage} with {name}.", { stage: stage.name, name: item.owners.map(name).join(", ") || holders(stage) })}
-						{place.rounds > 0 && ` ${t("Went back {n} of {max} times.", { n: place.rounds, max: workflow.rounds })}`}
-						{stage.guide !== undefined && stage.guide !== "" && <span className="plain"> {stage.guide}</span>}
-					</p>
+					{stage.guide !== undefined && stage.guide !== "" && <p className="quiet plain">{stage.guide}</p>}
 					{showWork && <AgentWorkRow work={work} item={item} />}
 					<StageHandoff item={item} />
 				</>
