@@ -42,6 +42,10 @@ const EVENTS: Record<string, string> = {
 	"work_group.workflow_changed": "Changed a work group's workflow",
 	"work_group.workflow_removed": "Removed a work group's workflow",
 	"work.agent_stalled": "An agent teammate stopped without acting",
+	"question.asked": "Asked you a question",
+	"question.answered": "Answered a question",
+	"question.readdressed": "Passed a question to you",
+	"question.withdrawn": "Withdrew a question",
 };
 
 export function eventLabel(kind: string): string {

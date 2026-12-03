@@ -14,6 +14,7 @@ import { TaskPage } from "./TaskPage.tsx";
 import { TasksPage } from "./TasksPage.tsx";
 import { WorkflowEditPage } from "./WorkflowEditor.tsx";
 import { usePeople } from "./usePeople.ts";
+import { RecordName } from "./RecordName.tsx";
 
 /** A person's name from collab's directory, for the shell's drafts. */
 function PersonName({ id }: { id: string }) {
@@ -50,6 +51,7 @@ export const collab: WorkbenchModule = {
 	],
 	eventLabel,
 	records: { work_item: "tasks/:id", work_group: "work-groups/:id" },
+	RecordName,
 	onNotifications: (client: QueryClient) => void client.invalidateQueries({ queryKey: ["offers"] }),
 	HomeRows,
 	WaitingRows,

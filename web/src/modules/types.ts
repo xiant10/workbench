@@ -77,6 +77,8 @@ export type WorkbenchModule = {
 	 * notification from any module whose target names one of these records opens it.
 	 */
 	records?: Record<string, string>;
+	/** The name of one of this module's `records`, such as a task's title, from a notification's `<module>:<type>:<id>` target. */
+	RecordName?: ComponentType<{ type: string; id: string }>;
 	/** Called when new notifications arrive, to refresh what they change. */
 	onNotifications?(client: QueryClient): void;
 	/**

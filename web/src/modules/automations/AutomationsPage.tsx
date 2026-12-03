@@ -7,6 +7,7 @@ import { Empty, Skeleton, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
 import { TaskForm } from "./TaskForm.tsx";
 import { type Automation, createAutomation, deleteAutomation, FIRING_LABELS, type Firing, fromCron, getAutomation, listAutomations, runAutomation, updateAutomation } from "./api.ts";
+import { NewForYou } from "../NewForYou.tsx";
 
 const DAY_NAMES: Record<number, string> = { 0: "Sun", 1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat" };
 const STATE_LABELS: Record<Automation["state"], string> = { active: "On", paused: "Paused", failing: "Stopped after failures", revoked: "Consent ended" };
@@ -23,6 +24,7 @@ export function AutomationsPage() {
 				<h1>{t("Automations")}</h1>
 				<button type="button" className="primary" disabled={creating} onClick={() => setCreating(true)}><Plus size={16} aria-hidden="true" />{t("New automation")}</button>
 			</header>
+			<NewForYou module="automations" />
 			<p className="quiet">{t("Reusable tasks an agent runs for you, on demand or on a schedule. Each run acts as you and opens a conversation with its results.")}</p>
 			<NewAutomation visible={creating} onClose={() => setCreating(false)} onCreated={(id) => setOpen(id)} />
 			{automations.isPending && <Skeleton />}
