@@ -8,6 +8,7 @@ import { useWorkspace } from "../../shell/workspace.ts";
 import { getWorkGroup, type Item, listHandoffs, type Stage, type WorkGroup, type Workflow } from "./api.ts";
 import { type AgentWork, AgentWorkBadge, needsPerson, useAgentWork, useAgentWorkText } from "./agentWork.tsx";
 import { HandoffResult } from "./Questions.tsx";
+import { stageStep } from "./layout.ts";
 import { usePeople } from "./usePeople.ts";
 import "./team.css";
 
@@ -25,20 +26,20 @@ export function StageChip({ item, withList }: { item: Item; withList?: boolean }
 	const { t } = useI18n();
 	const list = useList(item.stage === undefined || item.stage === "" ? undefined : item.work_group_id);
 	const stages = list.data?.workflow?.stages ?? [];
-	const at = stages.findIndex((stage) => stage.id === item.stage);
-	if (at < 0) return null;
-	const stage = stages[at] as Stage;
+	const stage = stages.find((each) => each.id === item.stage);
+	if (stage === undefined) return null;
+	const { at, all, branched } = stageStep(stages, item.stage);
 	return (
-		<span className="stage-chip" title={t("Stage {n} of {all} on {list}", { n: at + 1, all: stages.length, list: list.data?.name ?? "" })}>
+		<span className="stage-chip" title={t("Stage {n} of {all} on {list}", { n: at + 1, all, list: list.data?.name ?? "" })}>
 			<span className="stage-chip-steps" aria-hidden="true">
-				{stages.map((each, i) => (
-					<i key={each.id ?? i} className={i < at ? "passed" : i === at ? "here" : ""} />
+				{Array.from({ length: all }, (_, i) => (
+					<i key={i} className={i === at ? "here" : !branched && i < at ? "passed" : ""} />
 				))}
 			</span>
 			{withList === true && list.data !== undefined && <span className="stage-chip-list">{list.data.name} ·</span>}
 			{stage.name}
 			<span className="stage-chip-n">
-				{at + 1}/{stages.length}
+				{at + 1}/{all}
 			</span>
 			{(item.rounds ?? 0) > 0 && (
 				<span className="stage-chip-back" title={t("Went back {n} times", { n: item.rounds ?? 0 })}>

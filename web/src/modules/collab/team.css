@@ -141,3 +141,8 @@
 .stage-now-bar i { width: 22px; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .stage-now-bar i.passed { background: color-mix(in srgb, var(--accent) 60%, transparent); }
 .stage-now-bar i.here { background: var(--accent); }
+
+/* A pass button per way of a split, with when to take it under its name. */
+.pass-way { flex-direction: column; align-items: flex-start; gap: 0.05rem; height: auto; padding-top: 0.3rem; padding-bottom: 0.3rem; }
+.pass-way-to { display: inline-flex; align-items: center; gap: 0.35rem; }
+.pass-way-when { font-size: 0.72rem; font-weight: 450; opacity: 0.85; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar, Dialog, Menu, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { removeWorkflow, setWorkflow, type Stage, type WorkGroup } from "./api.ts";
+import { removeWorkflow, setWorkflow, type Stage, type Way, type WorkGroup } from "./api.ts";
+import { waysOf } from "./layout.ts";
 import { draftOutputs, keyOf, MAX_OUTPUTS, type OutputDraft, type OutputKind, toStageOutputs } from "./outputs.ts";
 import { useNoRunner } from "./runners.tsx";
 import { usePeople } from "./usePeople.ts";
@@ -16,10 +17,10 @@ export const mustAgree = (list: WorkGroup, user: string) => {
 	return member !== undefined && member.role === "member" && !user.startsWith("acc_") && member.holds !== true;
 };
 
-type Draft = { id: string; name: string; holders: string[]; on_changes: string; guide: string; skip_when: string; outputs: OutputDraft[] };
-
+type Draft = { id: string; name: string; holders: string[]; on_changes: string; guide: string; skip_when: string; next: Way[]; outputs: OutputDraft[] };
 
 const MAX_HOLDERS = 8;
+const MAX_WAYS = 4;
 const newKey = () => `new_${crypto.randomUUID().replaceAll("-", "").slice(0, 8)}`;
 
 /** A new stage is named here, as collab takes any stg_ ID, so a later new stage can already go back to it. */
@@ -30,6 +31,7 @@ const draftOf = (stage: Partial<Stage>): Draft => ({
 	on_changes: stage.on_changes ?? "",
 	guide: stage.guide ?? "",
 	skip_when: stage.skip_when ?? "",
+	next: stage.next ?? [],
 	outputs: draftOutputs(stage.outputs),
 });
 
@@ -100,7 +102,9 @@ export function WorkflowEditor({ list, onClose, onSaved }: { list: WorkGroup; on
 	};
 	const remove = (id: string) => {
 		const index = stages.findIndex((stage) => stage.id === id);
-		const next = stages.filter((stage) => stage.id !== id).map((stage) => (stage.on_changes === id ? { ...stage, on_changes: "" } : stage));
+		const next = stages
+			.filter((stage) => stage.id !== id)
+			.map((stage) => ({ ...stage, on_changes: stage.on_changes === id ? "" : stage.on_changes, next: stage.next.filter((way) => way.stage !== id) }));
 		setStages(tidy(next));
 		setSelected(next[Math.max(0, index - 1)]?.id ?? "settings");
 	};
@@ -144,6 +148,18 @@ export function WorkflowEditor({ list, onClose, onSaved }: { list: WorkGroup; on
 			for (const each of stage.outputs) if (each.kind === "choice" && each.title.trim() !== "" && each.options.split(/[,，]/).every((option) => option.trim() === "")) own.push(t("{output} needs its values", { output: each.title.trim() }));
 			if (own.length > 0) found[stage.id] = own;
 		}
+		// The ways collab refuses: each to a later stage, a when on each of several, none after the last, and every stage reached.
+		const reached = new Set<string>(stages[0] === undefined ? [] : [stages[0].id]);
+		stages.forEach((stage, index) => {
+			const own: string[] = [];
+			if (index === stages.length - 1 && stage.next.length > 0) own.push(t("The last stage goes on to done"));
+			if (stage.next.some((way) => stages.findIndex((other) => other.id === way.stage) <= index)) own.push(t("A way goes only to a later stage"));
+			if (stage.next.length > 1 && stage.next.some((way) => (way.when ?? "").trim() === "")) own.push(t("Say when to take each way"));
+			if (new Set(stage.next.map((way) => way.stage)).size < stage.next.length) own.push(t("Two ways go to the same stage"));
+			if (!reached.has(stage.id)) own.push(t("Nothing passes to this stage"));
+			else for (const way of waysOf(stages, index)) reached.add(way.stage);
+			if (own.length > 0) found[stage.id] = [...(found[stage.id] ?? []), ...own];
+		});
 		if (lead === "") found.settings = [t("Choose a lead")];
 		return found;
 	}, [stages, lead, t]);
@@ -164,6 +180,7 @@ export function WorkflowEditor({ list, onClose, onSaved }: { list: WorkGroup; on
 						...(stage.on_changes === "" ? {} : { on_changes: stage.on_changes }),
 						...(stage.guide.trim() === "" ? {} : { guide: stage.guide.trim() }),
 						...(stage.skip_when.trim() === "" ? {} : { skip_when: stage.skip_when.trim() }),
+						...(stage.next.length === 0 ? {} : { next: stage.next.map((way) => ({ stage: way.stage, ...((way.when ?? "").trim() === "" ? {} : { when: (way.when ?? "").trim() }) })) }),
 						...(outputs === undefined ? {} : { outputs }),
 					};
 				}),
@@ -249,6 +266,7 @@ export function WorkflowEditor({ list, onClose, onSaved }: { list: WorkGroup; on
 								stage={stage}
 								index={index}
 								earlier={stages.slice(0, index)}
+								later={stages.slice(index + 1)}
 								count={stages.length}
 								problems={problems[stage.id] ?? []}
 								onChange={(patch) => change(stage.id, patch)}
@@ -325,7 +343,7 @@ function Settings(props: { list: WorkGroup; lead: string; setLead(lead: string):
 	);
 }
 
-function StagePanel({ list, stage, index, earlier, count, problems, onChange, onMove, onRemove }: { list: WorkGroup; stage: Draft; index: number; earlier: Draft[]; count: number; problems: string[]; onChange(patch: Partial<Draft>): void; onMove(to: number): void; onRemove(): void }) {
+function StagePanel({ list, stage, index, earlier, later, count, problems, onChange, onMove, onRemove }: { list: WorkGroup; stage: Draft; index: number; earlier: Draft[]; later: Draft[]; count: number; problems: string[]; onChange(patch: Partial<Draft>): void; onMove(to: number): void; onRemove(): void }) {
 	const { t } = useI18n();
 	const label = stage.name.trim() || t("Stage {n}", { n: index + 1 });
 	return (
@@ -380,6 +398,7 @@ function StagePanel({ list, stage, index, earlier, count, problems, onChange, on
 							))}
 						</select>
 					</label>
+					{(later.length > 0 || stage.next.length > 0) && <GoesOnTo stage={stage} index={index} later={later} label={label} onChange={(next) => onChange({ next })} />}
 					{index > 0 && (
 						<label>
 							{t("May be skipped when")}
@@ -389,6 +408,52 @@ function StagePanel({ list, stage, index, earlier, count, problems, onChange, on
 				</section>
 			</div>
 		</>
+	);
+}
+
+/** Where a stage goes on to: the next stage by default, or ways, each to a later stage with when its holder takes it. */
+function GoesOnTo({ stage, index, later, label, onChange }: { stage: Draft; index: number; later: Draft[]; label: string; onChange(next: Way[]): void }) {
+	const { t } = useI18n();
+	const name = (each: Draft) => each.name.trim() || t("Stage {n}", { n: index + 2 + later.indexOf(each) });
+	const set = (at: number, patch: Partial<Way>) => onChange(stage.next.map((way, i) => (i === at ? { ...way, ...patch } : way)));
+	const unused = () => later.find((each) => !stage.next.some((way) => way.stage === each.id))?.id ?? later[0]?.id ?? "";
+	return (
+		<div className="wf-section-field">
+			<label>
+				{t("Goes on to")}
+				<select value={stage.next.length === 0 ? "next" : "ways"} aria-label={t("Where {stage} goes on to", { stage: label })} onChange={(event) => onChange(event.target.value === "next" ? [] : [{ stage: later[0]?.id ?? "", when: "" }])}>
+					<option value="next">{later[0] === undefined ? t("Done") : t("The next stage: {stage}", { stage: name(later[0]) })}</option>
+					<option value="ways">{t("Ways I choose")}</option>
+				</select>
+			</label>
+			{stage.next.length > 0 && (
+				<div className="wf-ways">
+					{stage.next.map((way, at) => (
+						<div key={at} className="wf-way">
+							<select value={way.stage} aria-label={t("Way {n} of {stage}", { n: at + 1, stage: label })} onChange={(event) => set(at, { stage: event.target.value })}>
+								{!later.some((each) => each.id === way.stage) && <option value={way.stage}>{t("Choose…")}</option>}
+								{later.map((each) => (
+									<option key={each.id} value={each.id}>
+										{name(each)}
+									</option>
+								))}
+							</select>
+							<input value={way.when ?? ""} maxLength={300} aria-label={t("When to take way {n} of {stage}", { n: at + 1, stage: label })} placeholder={stage.next.length > 1 ? t("When, such as: it's a bug") : t("When (optional)")} onChange={(event) => set(at, { when: event.target.value })} />
+							<button type="button" className="icon-button" aria-label={t("Remove way {n} of {stage}", { n: at + 1, stage: label })} onClick={() => onChange(stage.next.filter((_, i) => i !== at))}>
+								<X size={14} aria-hidden="true" />
+							</button>
+						</div>
+					))}
+					{stage.next.length < Math.min(MAX_WAYS, later.length) && (
+						<button type="button" className="ghost small" style={{ alignSelf: "flex-start" }} onClick={() => onChange([...stage.next, { stage: unused(), when: "" }])}>
+							<Plus size={14} aria-hidden="true" />
+							{t("Add another way")}
+						</button>
+					)}
+					<p className="wf-help">{t("Its holder picks the way whose when holds. Ways meet again at any stage more than one goes on to.")}</p>
+				</div>
+			)}
+		</div>
 	);
 }
 

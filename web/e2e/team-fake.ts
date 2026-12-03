@@ -9,7 +9,7 @@ import type { Page, Route } from "@playwright/test";
 
 type Output = { type: string; title?: string; enum?: unknown[] };
 type Outputs = { properties: Record<string, Output>; order: string[]; required: string[] };
-type Stage = { id: string; name: string; holders: string[]; holder?: string; on_changes?: string; guide?: string; skip_when?: string; outputs?: Outputs };
+type Stage = { id: string; name: string; holders: string[]; holder?: string; on_changes?: string; guide?: string; skip_when?: string; outputs?: Outputs; next?: { stage: string; when?: string }[] };
 type Workflow = { work_group_id: string; version: number; stages: Stage[]; rounds: number; lead: string; auto_start: boolean; updated_by: string; updated_at: string };
 type List = { id: string; name: string; ref?: string; template?: string; archived_at?: string | null; created_by: string; members: { user_id: string; role: string; source: string; holds?: boolean; team_role?: string }[]; workflow?: Workflow; charter?: { text: string; by: string; at: string } };
 type Item = { id: string; title: string; work_group_id?: string; owners: string[]; collaborators: string[]; stage?: string; rounds: number; status: string; version: number; links: { id: string; url: string; title: string; kind: string }[] };
@@ -85,7 +85,7 @@ export class World {
 	}
 
 	/** Moves an item as collab does, keeping a hand-off. */
-	move(item: Item, by: string, to: Stage | undefined, result: string, note: string, output: Record<string, unknown> = {}) {
+	move(item: Item, by: string, to: Stage | undefined, result: string, note: string, output: Record<string, unknown> = {}, when?: string) {
 		const handoff: Handoff = { id: id("hof"), item: item.id, from_stage: item.stage, to_stage: to?.id, result, round: item.rounds, by, to: to?.holders[0], note, output, at: now() };
 		this.handoffs.push(handoff);
 		if (to === undefined) item.status = "done";
@@ -96,7 +96,7 @@ export class World {
 		item.stage = to?.id;
 		item.version++;
 		for (const q of this.questions) if (q.item_id === item.id && q.state === "open" && !item.owners.includes(q.asker)) q.state = "closed";
-		this.event(item.id, by, "workflow.moved", { from_stage: handoff.from_stage, to_stage: handoff.to_stage, to: handoff.to, result: result === "started" ? undefined : result, note, handoff_id: handoff.id });
+		this.event(item.id, by, "workflow.moved", { from_stage: handoff.from_stage, to_stage: handoff.to_stage, to: handoff.to, result: result === "started" ? undefined : result, note, handoff_id: handoff.id, ...(when === undefined || when === "" ? {} : { when }) });
 	}
 
 	itemView(item: Item) {
@@ -104,7 +104,8 @@ export class World {
 		const wf = list?.workflow;
 		const at = wf?.stages.findIndex((stage) => stage.id === item.stage) ?? -1;
 		const stage = at >= 0 ? wf?.stages[at] : undefined;
-		const next = at >= 0 ? wf?.stages[at + 1] : undefined;
+		const ways = wf === undefined || at < 0 ? [] : this.waysOf(wf, at);
+		const next = ways.length === 1 ? wf?.stages.find((each) => each.id === ways[0]?.stage) : undefined;
 		const back = wf?.stages.find((each) => each.id === stage?.on_changes);
 		const place =
 			wf === undefined
@@ -113,7 +114,11 @@ export class World {
 						workflow: wf,
 						stage: stage ?? null,
 						rounds: item.rounds,
-						...(stage === undefined ? {} : { pass: next === undefined ? { done: true } : { stage: next.id, name: next.name, to: next.holders[0] } }),
+						...(stage === undefined
+							? {}
+							: ways.length > 1
+								? { ways: ways.map((way) => { const to = wf.stages.find((each) => each.id === way.stage) as Stage; return { stage: to.id, name: to.name, to: to.holders[0], when: way.when }; }) }
+								: { pass: next === undefined ? { done: true } : { stage: next.id, name: next.name, to: next.holders[0], ...(ways[0]?.when ? { when: ways[0].when } : {}) } }),
 						...(back === undefined ? {} : { changes: { stage: back.id, name: back.name, to: back.holders[0] } }),
 					};
 		const owner = item.owners.includes(this.me);
@@ -137,9 +142,27 @@ export class World {
 		};
 	}
 
+	/** The ways a stage goes on to, as collab works them out: its own, or the next stage in order, or none after the last. */
+	waysOf(wf: Workflow, at: number): { stage: string; when?: string }[] {
+		const own = wf.stages[at]?.next ?? [];
+		if (own.length > 0) return own;
+		const next = wf.stages[at + 1];
+		return next === undefined ? [] : [{ stage: next.id }];
+	}
+
 	/** Collab's checks on a saved workflow, which answer invalid_workflow. */
 	checkWorkflow(stages: Stage[]): string | undefined {
 		if (stages.length === 0 || stages.length > 12) return "invalid_request";
+		// Ways go forward only, a split names when for each, none after the last, and every stage is reached.
+		const reached = new Set([stages[0]?.id]);
+		for (const [at, stage] of stages.entries()) {
+			const ways = stage.next ?? [];
+			if (ways.length > 4 || (at === stages.length - 1 && ways.length > 0)) return "invalid_workflow";
+			if (ways.some((way) => stages.findIndex((each) => each.id === way.stage) <= at)) return "invalid_workflow";
+			if (ways.length > 1 && ways.some((way) => (way.when ?? "").trim() === "")) return "invalid_workflow";
+			if (!reached.has(stage.id)) return "invalid_workflow";
+			for (const way of ways.length > 0 ? ways : stages[at + 1] === undefined ? [] : [{ stage: stages[at + 1]?.id }]) reached.add(way.stage);
+		}
 		for (const stage of stages) {
 			const outputs = stage.outputs;
 			if (outputs === undefined) continue;
@@ -389,7 +412,11 @@ function handle(route: Route, w: World) {
 					output[key] = { url: value };
 					if (!i.links.some((link) => link.url === value)) i.links.push({ id: id("lnk"), url: value as string, title: stage.outputs.properties[key]?.title ?? "", kind: "pull_request" });
 				}
-				w.move(i, me, wf.stages[at + 1], "pass", body?.note ?? "", output);
+				const ways = w.waysOf(wf, at);
+				const way = ways.find((each) => each.stage === body?.to);
+				if (ways.length > 1 && way === undefined) return error(409, body?.to === undefined ? "choose_way" : "cant_skip");
+				const onTo = way ?? ways[0];
+				w.move(i, me, wf.stages.find((s) => s.id === onTo?.stage), "pass", body?.note ?? "", output, onTo?.when);
 			} else {
 				i.rounds++;
 				w.move(i, me, wf.stages.find((s) => s.id === stage.on_changes), "changes", body?.note ?? "");

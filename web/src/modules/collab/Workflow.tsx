@@ -12,6 +12,7 @@ import { StageHandoff } from "./team.tsx";
 import { AgentWorkRow, useAgentWork } from "./agentWork.tsx";
 import { mustAgree, WorkflowEditor } from "./WorkflowEditor.tsx";
 import { FlowDiagram, flowOf } from "./WorkflowFlow.tsx";
+import { stageStep } from "./layout.ts";
 
 /** The route on a list's page, drawn as a flow with each stage's open tasks, and for a list owner, the editor. */
 export function WorkGroupWorkflow({ list, isOwner, onSaved, counts }: { list: WorkGroup; isOwner: boolean; onSaved(): void; counts?: Record<string, number> }) {
@@ -117,10 +118,10 @@ function useHolders() {
 function StageNow({ stages, stage, who, since, rounds, maxRounds }: { stages: Stage[]; stage: Stage; who: string[]; since?: string; rounds: number; maxRounds: number }) {
 	const { t, ago } = useI18n();
 	const { name } = usePeople();
-	const at = stages.findIndex((each) => each.id === stage.id);
+	const { at, all, branched } = stageStep(stages, stage.id);
 	return (
 		<div className="stage-now">
-			<span className="stage-now-step">{t("Stage {n} of {all}", { n: at + 1, all: stages.length })}</span>
+			<span className="stage-now-step">{t("Stage {n} of {all}", { n: at + 1, all })}</span>
 			<strong className="stage-now-name">{stage.name}</strong>
 			{who.length > 0 && (
 				<span className="stage-now-who">
@@ -138,8 +139,8 @@ function StageNow({ stages, stage, who, since, rounds, maxRounds }: { stages: St
 				</span>
 			)}
 			<span className="stage-now-bar" aria-hidden="true">
-				{stages.map((each, i) => (
-					<i key={each.id ?? i} className={i < at ? "passed" : i === at ? "here" : ""} />
+				{Array.from({ length: all }, (_, i) => (
+					<i key={i} className={i === at ? "here" : !branched && i < at ? "passed" : ""} />
 				))}
 			</span>
 		</div>
@@ -156,7 +157,7 @@ export function TaskWorkflow({ item }: { item: Item }) {
 	// The same read StageHandoff makes: the latest move to the task's stage says since when it's there.
 	const handoffs = useQuery({ queryKey: ["handoffs", item.id, item.version], queryFn: () => listHandoffs(item.id), enabled: item.workflow?.stage != null, staleTime: 30_000 });
 	// The note form is for sending back with what to fix, for skipping ahead with why, or for passing a stage that owes outputs.
-	const [noting, setNoting] = useState<{ result: "changes" } | { result: "pass"; to: string; name: string; skips: string } | { result: "outputs"; name: string } | null>(null);
+	const [noting, setNoting] = useState<{ result: "changes" } | { result: "pass"; to: string; name: string; skips: string } | { result: "outputs"; name: string; to?: string } | null>(null);
 	const [note, setNote] = useState("");
 	const [values, setValues] = useState<Record<string, string>>({});
 	const place = item.workflow;
@@ -221,6 +222,23 @@ export function TaskWorkflow({ item }: { item: Item }) {
 						{place.pass.done ? t("Finish: mark done") : t("Pass to {stage}", { stage: place.pass.name ?? "" })}
 					</button>
 				)}
+				{stage !== null &&
+					holds &&
+					(place.ways ?? []).map((way) => (
+						<button
+							key={way.stage}
+							type="button"
+							className="primary small pass-way"
+							disabled={busy}
+							onClick={() => (outputs === undefined ? advance.mutate({ result: "pass", text: "", to: way.stage }) : setNoting({ result: "outputs", name: way.name ?? "", to: way.stage }))}
+						>
+							<span className="pass-way-to">
+								<Check size={14} aria-hidden="true" />
+								{t("Pass to {stage}", { stage: way.name ?? "" })}
+							</span>
+							{way.when !== undefined && way.when !== "" && <span className="pass-way-when">{way.when}</span>}
+						</button>
+					))}
 				{stage !== null &&
 					holds &&
 					noting === null &&
@@ -289,7 +307,7 @@ export function TaskWorkflow({ item }: { item: Item }) {
 					aria-label={t("Pass with outputs")}
 					onSubmit={(event) => {
 						event.preventDefault();
-						advance.mutate({ result: "pass", text: note.trim(), output: formOutput(outputs, values) });
+						advance.mutate({ result: "pass", text: note.trim(), output: formOutput(outputs, values), ...(noting.to === undefined ? {} : { to: noting.to }) });
 					}}
 				>
 					<p className="quiet">{t("What {stage} hands on. Required ones are marked.", { stage: stage?.name ?? "" })}</p>

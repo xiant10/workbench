@@ -72,8 +72,11 @@ export type MoveResult = { reply?: string; links?: { url: string; title: string 
 /**
  * A step of a list's workflow. The item goes to one of `holders` (`holder` is the first): the one that held it before, or else the least busy.
  * `on_changes` is the earlier stage an item goes back to when its holder finds something; `skip_when` says when the holder before may pass over it.
+ * `next` are the ways it goes on to, each to a later stage with when to take it; left out, it goes on to the next stage in order.
  */
-export type Stage = { id?: string; name: string; holders: string[]; holder: string; on_changes?: string; guide?: string; skip_when?: string; outputs?: StageOutputs };
+export type Stage = { id?: string; name: string; holders: string[]; holder: string; on_changes?: string; guide?: string; skip_when?: string; outputs?: StageOutputs; next?: Way[] };
+/** A stage a stage goes on to, and when, such as "it's a bug": empty on a stage's only way. */
+export type Way = { stage: string; when?: string };
 /** A field a stage's pass fills: an item type's kinds, plus link, a URL with an optional title. */
 export type OutputField = { type: "string" | "integer" | "number" | "boolean" | "link"; title?: string; enum?: (string | number | boolean)[] };
 /** What a stage owes when its holder passes it, in the form item types use, and which of the fields are required. */
@@ -110,8 +113,9 @@ export type Question = {
 };
 export type Workflow = { work_group_id: string; version: number; stages: Stage[]; rounds: number; lead: string; auto_start: boolean; updated_by: string; updated_at: string };
 /** Where a result takes an item: a stage and its holder (or holders, one picked at the move), done, or the lead when it went back too often. */
-export type Step = { stage?: string; name?: string; to?: string; holders?: string[]; skips?: string[]; done?: boolean; reason?: "rounds" | "holder_gone" };
-export type Place = { workflow: Workflow; stage: Stage | null; pass?: Step; changes?: Step; skip?: Step[]; rounds: number };
+export type Step = { stage?: string; name?: string; to?: string; holders?: string[]; skips?: string[]; when?: string; done?: boolean; reason?: "rounds" | "holder_gone" };
+/** `ways` replaces `pass` at a stage that goes on to several: the holder passes `to` one of them. */
+export type Place = { workflow: Workflow; stage: Stage | null; pass?: Step; ways?: Step[]; changes?: Step; skip?: Step[]; rounds: number };
 
 export type LinkKind = "pull_request" | "commit" | "build" | "document" | "other";
 export type ItemLink = { id: string; url: string; title: string; kind: LinkKind; added_by: string; created_at: string };

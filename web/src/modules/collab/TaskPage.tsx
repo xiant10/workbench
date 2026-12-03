@@ -511,7 +511,9 @@ function stageMove(detail: Record<string, unknown>, item: Item): string {
 	if (from === undefined && to === undefined) return "";
 	// A start has no stage before it: name only where it went.
 	if (from === undefined) return ` · ${to}`;
-	return ` · ${from} → ${to ?? "…"}`;
+	// A pass along one of a split's ways says which, by its when.
+	const when = typeof detail.when === "string" && detail.when !== "" ? ` · ${detail.when}` : "";
+	return ` · ${from} → ${to ?? "…"}${when}`;
 }
 
 /**

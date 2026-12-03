@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { layout } from "./layout.ts";
+
+const line = [{ id: "build" }, { id: "review" }, { id: "test" }];
+
+const branch = [
+	{ id: "triage", next: [{ stage: "fix", when: "it's a bug" }, { stage: "design", when: "it's a feature" }] },
+	{ id: "fix", next: [{ stage: "review" }] },
+	{ id: "design" },
+	{ id: "build" },
+	{ id: "review" },
+	{ id: "ship" },
+];
+
+describe("layout", () => {
+	it("draws a workflow without ways in one row, in order", () => {
+		const laid = layout(line);
+		expect(laid.branched).toBe(false);
+		expect(laid.column).toEqual({ build: 1, review: 2, test: 3 });
+		expect(laid.row).toEqual({ build: 0, review: 0, test: 0 });
+		expect(laid.columns).toBe(3);
+		expect(laid.rows).toBe(1);
+		expect(laid.edges).toEqual([
+			{ from: "start", to: "build" },
+			{ from: "build", to: "review" },
+			{ from: "review", to: "test" },
+			{ from: "test", to: "done" },
+		]);
+	});
+
+	it("stacks the ways of a split in one column and labels them", () => {
+		const laid = layout(branch);
+		expect(laid.branched).toBe(true);
+		expect(laid.column).toEqual({ triage: 1, fix: 2, design: 2, build: 3, review: 4, ship: 5 });
+		expect(laid.row).toEqual({ triage: 0, fix: 0, design: 1, build: 1, review: 0, ship: 0 });
+		expect(laid.columns).toBe(5);
+		expect(laid.rows).toBe(2);
+		expect(laid.edges).toContainEqual({ from: "triage", to: "fix", when: "it's a bug" });
+		expect(laid.edges).toContainEqual({ from: "triage", to: "design", when: "it's a feature" });
+	});
+
+	it("joins ways of different lengths at the later column", () => {
+		const laid = layout(branch);
+		const into = laid.edges.filter((edge) => edge.to === "review").map((edge) => edge.from);
+		expect(into).toEqual(["fix", "build"]);
+		// Fix's one way is unlabelled, and the join keeps the row its first way gave it.
+		expect(laid.edges.find((edge) => edge.from === "fix")).toEqual({ from: "fix", to: "review" });
+		expect(laid.doneRow).toBe(0);
+	});
+
+	it("gives a stage nothing reaches a free place", () => {
+		const laid = layout([{ id: "a", next: [{ stage: "c" }] }, { id: "b" }, { id: "c" }]);
+		expect(laid.column.b).toBe(1);
+		expect(laid.row.b).toBe(1);
+	});
+});

@@ -59,6 +59,16 @@ button.flow-node:hover { border-color: var(--line-strong); box-shadow: var(--sha
 .flow-skip { display: inline-flex; align-items: center; gap: 0.25rem; align-self: flex-start; max-width: 100%; font-size: 0.72rem; color: var(--warn); background: var(--warn-soft); border-radius: 6px; padding: 0.06rem 0.4rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* A way back: from under one stage to under an earlier one, in its own lane. */
+/* A branching workflow: wider gaps for each way's label, rows for the ways, and its lines drawn over the grid. */
+.flow-canvas { position: relative; min-width: min-content; }
+.flow.branched { --flow-gap: 6.5rem; --flow-row-gap: 1.1rem; }
+.flow.branched.compact { --flow-gap: 6.5rem; --flow-row-gap: 0.8rem; }
+.flow-arrow.bare { pointer-events: none; }
+.flow-arrow.bare .flow-insert { pointer-events: auto; left: 0.9rem; top: calc(50% + 1.1rem); }
+.flow-lines { position: absolute; inset: 0 auto auto 0; pointer-events: none; overflow: visible; }
+.flow-lines path { fill: none; stroke: var(--line-strong); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.flow-way { position: absolute; translate: -50% -50%; max-width: calc(var(--flow-gap) - 0.5rem); padding: 0.05rem 0.4rem; border-radius: 999px; border: 1px solid var(--line); background: var(--flow-bg); color: var(--text); font-size: 0.7rem; font-weight: 550; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: auto; }
+
 .flow-back { position: relative; height: var(--flow-lane); pointer-events: none; }
 .flow-back:first-of-type { margin-top: 0.2rem; }
 .flow-back-line { --col: calc((100% - (var(--span) - 1) * var(--flow-gap)) / var(--span)); position: absolute; left: calc(var(--col) / 2); right: calc(var(--col) / 2); top: calc(var(--depth) * var(--flow-lane) * -1); bottom: calc(var(--flow-lane) / 2); border: 1.5px dashed var(--warn); border-top: 0; border-radius: 0 0 12px 12px; opacity: 0.75; }
@@ -126,6 +136,8 @@ button.flow-node:hover { border-color: var(--line-strong); box-shadow: var(--sha
 	.wf-output > select { grid-column: 1; }
 }
 .wf-section-field { display: flex; flex-direction: column; gap: 0.4rem; }
+.wf-ways { display: flex; flex-direction: column; gap: 0.4rem; }
+.wf-way { display: grid; grid-template-columns: 9rem minmax(0, 1fr) auto; gap: 0.4rem; align-items: center; }
 .task-workflow .flow { margin: 0 -0.15rem; }
 .flow-norunner { align-self: flex-start;  display: inline-flex; align-items: center; gap: 0.2rem; font-size: 0.7rem; font-weight: 600; color: var(--warn); background: var(--warn-soft); border-radius: 6px; padding: 0.02rem 0.35rem; white-space: nowrap; }
 .flow-node:has(.flow-norunner) { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
