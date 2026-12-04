@@ -72,6 +72,8 @@ func run() error {
 	sessions, err := session.NewManager(session.Options{
 		Pool: pool, Key: cfg.SessionKey, Auth: auth, AuthPublicURL: cfg.AuthPublicURL,
 		PublicURL: cfg.PublicURL, Secure: cfg.Secure(),
+		// A step-up (a fresh second factor for a partner change) replaces the session it came from.
+		ReplaceOnSignIn: true,
 	})
 	if err != nil {
 		return err

@@ -63,3 +63,11 @@ func TestSessionCheckAnswersAnOpenTab(t *testing.T) {
 		t.Fatalf("ended: %d", response.Code)
 	}
 }
+
+func TestAStepUpSignsInAgainWithAFreshFactor(t *testing.T) {
+	response := httptest.NewRecorder()
+	newServer(t, &fakeSessions{}, "").ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/auth/login?stepup=1&next=/t/ten_1/admin", nil))
+	if response.Code != http.StatusFound || response.Header().Get("Location") != "http://auth/signin?reason=stepup&next=/t/ten_1/admin" {
+		t.Fatalf("got %d %s", response.Code, response.Header().Get("Location"))
+	}
+}

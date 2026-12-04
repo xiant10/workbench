@@ -1,6 +1,6 @@
 import { navigateOptions } from "../lib/layout.ts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, History, KeyRound, LockKeyhole, type LucideIcon, ShieldCheck, Sparkles, Square, UserPlus, Users } from "lucide-react";
+import { Building2, Handshake, History, KeyRound, LockKeyhole, type LucideIcon, ShieldCheck, Sparkles, Square, UserPlus, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useI18n } from "../lib/i18n.tsx";
@@ -11,6 +11,7 @@ import { useWorkspace } from "../shell/workspace.ts";
 import { useFailure, useMemberName } from "./members.ts";
 import { loginOf, matches, nameOf } from "./org.ts";
 import { Organization } from "./OrgTab.tsx";
+import { Partners, useAdapters } from "./PartnersTab.tsx";
 import { MemberRoles, Roles } from "./RolesTab.tsx";
 import {
 	getTenant,
@@ -35,17 +36,21 @@ const TABS: Record<AdminTab, { label: string; icon: LucideIcon }> = {
 };
 
 const ACTIVITY = { label: "Activity", icon: History };
+/** Shown only where auth-server serves partner sign-in. */
+const PARTNERS = { label: "Partner sign-in", icon: Handshake };
 
 /** Everything a tenant admin runs, in one place: the tenant's people and organization from the auth service, and each module's settings. */
 export function AdminPage() {
 	const { t } = useI18n();
 	const { isAdmin } = useWorkspace();
 	const modules = useModuleMenu();
+	const adapters = useAdapters();
 	const [params, setParams] = useSearchParams();
 	const ownTabs = modules.flatMap(({ module }) => adminsOf(module).flatMap((admin) => ("label" in admin ? [{ tabId: admin.id ?? module.id, moduleId: module.id, admin }] : [])));
 	// Built-in tabs, then one for each module with settings of its own, then the log.
 	const tabs: { id: string; label: string; icon: LucideIcon }[] = [
 		...Object.entries(TABS).map(([id, item]) => ({ id, ...item })),
+		...(adapters.data !== undefined ? [{ id: "partners", ...PARTNERS }] : []),
 		...ownTabs.filter(({ tabId }) => !Object.hasOwn(TABS, tabId)).map(({ tabId, admin }) => ({ id: tabId, label: admin.label, icon: admin.icon })),
 		{ id: "activity", ...ACTIVITY },
 	];
@@ -78,6 +83,7 @@ export function AdminPage() {
 			{tab === "roles" && <Roles />}
 			{tab === "agents" && <Agents />}
 			{tab === "security" && <Security />}
+			{tab === "partners" && <Partners />}
 			{tab === "activity" && <Activity />}
 			{own !== undefined && (
 				<section className="admin-section always">

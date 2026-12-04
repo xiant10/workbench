@@ -25,7 +25,7 @@ The app's own origin, `http://127.0.0.1:8083` in Compose. Use `127.0.0.1`, not `
 
 | Method and path | Does |
 | --- | --- |
-| `GET /auth/login?next=&reason=&lang=` | Start signing in at `auth-server`. A `next` under `/t/<tenant>/` names the tenant |
+| `GET /auth/login?next=&reason=&lang=&stepup=` | Start signing in at `auth-server`. A `next` under `/t/<tenant>/` names the tenant. `stepup=1` signs in again with a fresh second factor, replacing this browser's session, for a change `auth-server` only takes with one, such as a partner's |
 | `GET /auth/callback` | Where `auth-server` sends the browser back. Sets the session and goes to `next`, or to `/signed-out?reason=` (`mfa`, `no_access`, `failed`) |
 | `POST /auth/logout` | End this session, answering `{redirect}`: the address that ends the person's other web sessions |
 | `GET /auth/session` | `204` while the session lives. Open tabs poll it to notice a sign-out elsewhere |
@@ -52,7 +52,7 @@ The app's own origin, `http://127.0.0.1:8083` in Compose. Use `127.0.0.1`, not `
 | `GET /api/agents/{agent}/voice?session=…&lang=…` | A voice message's WebSocket, relayed to `ai-gateway-agent`'s `/agent/voice` with the person's token and the session as `Agent-Session-Id`. The origin must be this site's. Frames are in ai-gateway's [`docs/voice-messages.md`](../../ai-gateway/docs/voice-messages.md). Offered unless `VOICE_MESSAGES=false` (`voice_messages` in `/api/config`) |
 | `GET`, `POST`, `DELETE /api/agents/{agent}/agent` | The agent route, `ai-gateway-agent` where it runs, or the agent's own `/agent`. The `/agent` contract in [`contracts/agent/`](../../contracts/agent/README.md) passes through, with `Agent-Session-Id`, `Agent-Method` and `Last-Event-ID`. A new session gets `Agent-Name`. Token usage in `session.get` is removed for anyone but a tenant admin |
 | `/api/modules/{module}/{path…}` | The module named in `MODULE_URLS` or `MODULES_DIR`, at `/{path…}`. So `/api/modules/collab/v1/work-items` is `t10-collab`'s `/v1/work-items`. An unknown module answers `404 unknown_module` |
-| `/api/org/{tenant}/{path…}` | `auth-server`'s `/v1/tenants/{tenant}/{path…}`, for `members`, `placements`, `invitations`, `units`, `grants`, `audit`, `roles`, `permission-catalog` and `agent-accounts`. `auth-server` checks that the caller administers that tenant |
+| `/api/org/{tenant}/{path…}` | `auth-server`'s `/v1/tenants/{tenant}/{path…}`, for `members`, `placements`, `invitations`, `units`, `grants`, `audit`, `roles`, `permission-catalog`, `agent-accounts` and `partners`; and `partner-adapters`, which is `auth-server`'s `/v1/partner-adapters`. `auth-server` checks that the caller administers that tenant |
 | `POST /runner/v1/{path…}` | `t10-automations`' runner routes, `/v1/runner/{path…}`, for external teammates' runners. No session or origin check: the runner key or firing token passes through, and `t10-automations` checks it |
 | `/runner/mcp` | The tool gateway's collab tools, when `TOOLS_URL` is set, for a runner holding a firing's token |
 | `/runner/sessions/v1/...` | `t10-sessions`, when `sessions` is in `MODULE_URLS`, for a runner holding its firing's `sessions_token`: only `POST sessions/{session}/records`, `GET sessions/{session}/position` and `GET runner/deletions`. No route that reads words. Anything else is `404` |

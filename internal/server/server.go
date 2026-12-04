@@ -28,6 +28,8 @@ const maxJSONBody = 1 << 16
 // Sessions is what routes need from the session manager.
 type Sessions interface {
 	Begin(w http.ResponseWriter, next, tenant string) string
+	// BeginStepUp asks for a fresh second factor, which some admin changes need.
+	BeginStepUp(w http.ResponseWriter, next string) string
 	Complete(ctx context.Context, w http.ResponseWriter, r *http.Request) (string, error)
 	Identify(ctx context.Context, r *http.Request) (session.Identity, error)
 	SwitchTenant(ctx context.Context, r *http.Request, tenant string) error
@@ -171,6 +173,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	next := q.Get("next")
+	// A step-up signs in again with a fresh second factor, replacing this session,
+	// for a change the auth service only takes with one, such as a partner's.
+	if q.Get("stepup") != "" {
+		http.Redirect(w, r, s.Sessions.BeginStepUp(w, next), http.StatusFound)
+		return
+	}
 	http.Redirect(w, r, session.SignInHints(s.Sessions.Begin(w, next, tenantIn(next)), q.Get("reason"), q.Get("lang")), http.StatusFound)
 }
 

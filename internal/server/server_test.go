@@ -29,6 +29,9 @@ type fakeSessions struct {
 func (f *fakeSessions) Begin(http.ResponseWriter, string, string) string {
 	return "http://auth/authorize"
 }
+func (f *fakeSessions) BeginStepUp(_ http.ResponseWriter, next string) string {
+	return "http://auth/signin?reason=stepup&next=" + next
+}
 func (f *fakeSessions) Complete(context.Context, http.ResponseWriter, *http.Request) (string, error) {
 	return f.next, f.complete
 }

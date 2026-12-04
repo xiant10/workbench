@@ -277,6 +277,7 @@ func TestOrgReachesOnlyTheTenantRoutes(t *testing.T) {
 		"": http.StatusOK, "members": http.StatusOK, "members/usr_1/placement": http.StatusOK, "units/u1": http.StatusOK,
 		"grants/grt_1/revoke": http.StatusOK, "audit": http.StatusOK, "invitations": http.StatusOK,
 		"roles/rol_1": http.StatusOK, "permission-catalog": http.StatusOK, "members/usr_1/role-assignments/rla_1": http.StatusOK,
+		"partners/prt_1/links/k-1001": http.StatusOK, "partner-adapters": http.StatusOK, "partner-adapters/x": http.StatusNotFound,
 		"suspend": http.StatusNotFound, "members/../suspend": http.StatusNotFound, "../../v1/users": http.StatusNotFound,
 	} {
 		w := httptest.NewRecorder()
@@ -285,7 +286,8 @@ func TestOrgReachesOnlyTheTenantRoutes(t *testing.T) {
 			t.Errorf("%q: %d, want %d", path, w.Code, want)
 		}
 	}
-	if len(got) != 10 || !strings.Contains(strings.Join(got, "\n"), "GET /v1/tenants/ten_1/members/usr_1/placement Bearer user-token") {
+	all := strings.Join(got, "\n")
+	if len(got) != 12 || !strings.Contains(all, "GET /v1/tenants/ten_1/members/usr_1/placement Bearer user-token") || !strings.Contains(all, "GET /v1/partner-adapters Bearer user-token") {
 		t.Errorf("reached: %v", got)
 	}
 	w := httptest.NewRecorder()

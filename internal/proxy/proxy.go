@@ -44,7 +44,7 @@ var forwarded = []string{"Accept", "Content-Type", "Idempotency-Key", "Last-Even
 
 // orgRoutes are the auth service's tenant routes that the admin pages use. Any
 // other path stays here, though the auth service would refuse it anyway.
-var orgRoutes = []string{"", "members", "placements", "invitations", "units", "grants", "audit", "roles", "permission-catalog", "agent-accounts"}
+var orgRoutes = []string{"", "members", "placements", "invitations", "units", "grants", "audit", "roles", "permission-catalog", "agent-accounts", "partners", "partner-adapters"}
 
 // Proxy forwards to one kind of upstream.
 type Proxy struct {
@@ -291,7 +291,14 @@ func (p *Proxy) Org(w http.ResponseWriter, r *http.Request, tenant, path, token 
 	headers := pick(r.Header)
 	telemetry.Inject(r.Context(), headers)
 	target := p.auth.JoinPath("v1", "tenants", tenant)
-	if path != "" {
+	switch {
+	case path == "partner-adapters":
+		// Not a tenant's: what this deployment offers, which the partner form draws from.
+		target = p.auth.JoinPath("v1", "partner-adapters")
+	case first == "partner-adapters":
+		WriteError(w, http.StatusNotFound, "not_found", "no such route")
+		return
+	case path != "":
 		target = target.JoinPath(path)
 	}
 	p.forward(w, r, target, headers, token)
