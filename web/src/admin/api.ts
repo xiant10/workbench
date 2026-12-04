@@ -1,4 +1,4 @@
-import { ApiError, postJSON, request } from "../lib/api.ts";
+import { announceSignedOut, ApiError, postJSON, request } from "../lib/api.ts";
 
 /**
  * The auth service's tenant routes, through `/api/org/<tenant>/`. The auth service decides every call: that the
@@ -135,4 +135,117 @@ export function unitTree(units: Unit[]): { unit: Unit; depth: number }[] {
 	};
 	visit(undefined, 0);
 	return out;
+}
+
+/**
+ * Partner sign-in: apps the tenant trusts to hand their signed-in people over. auth-server describes each adapter's
+ * settings, so a new adapter needs no change here. With partner sign-in off, auth-server answers 404, which reads as off.
+ */
+export type AdapterSetting = { name: string; type: string; required: boolean; secret: boolean; options?: string[]; default?: string; labels: Record<string, string> };
+export type ClaimField = { path?: string; lowercase?: boolean; trim?: boolean };
+export type ClaimMap = { subject?: ClaimField; email?: ClaimField; name?: ClaimField; phone?: ClaimField; amr?: ClaimField; fixed_amr?: string[] };
+export type Adapter = { kind: string; labels: Record<string, string>; settings: AdapterSetting[]; default_claims: ClaimMap; browser_proof: "start" | "post" | "get_or_post" };
+export type NewUsers = "create" | "linked_only";
+export type Partner = {
+	id: string;
+	name: string;
+	adapter: string;
+	settings: Record<string, string>;
+	/** Which secret settings are set, and when. Their values are never answered. */
+	secrets: Record<string, { set: boolean; set_at?: string }>;
+	claim_map: ClaimMap;
+	new_users: NewUsers;
+	allow: { email_domains?: string[]; claims?: Record<string, string> };
+	vouches_mfa: boolean;
+	status: "active" | "disabled";
+	launch_url: string;
+	callback_url: string;
+	created_at: string;
+};
+export type PartnerInput = {
+	name?: string;
+	adapter?: string;
+	settings?: Record<string, string>;
+	secrets?: Record<string, string>;
+	claim_map?: ClaimMap;
+	new_users?: NewUsers;
+	allow?: Partner["allow"];
+	vouches_mfa?: boolean;
+	status?: Partner["status"];
+};
+export type PartnerLink = { id: string; subject: string; user_id: string; created_at: string };
+export type PartnerCheck = { ok: true; found: Record<string, unknown> } | { ok: false; setting?: string; problem: string };
+
+/** A refused partner change, naming the field it was about, such as `settings.issuer`, when the auth service said. */
+export class PartnerError extends ApiError {
+	readonly setting: string | undefined;
+	constructor(status: number, code: string, message: string, setting?: string) {
+		super(status, code, message);
+		this.setting = setting;
+	}
+}
+
+async function partnerCall<T>(method: string, path: string, body?: unknown): Promise<T> {
+	const response = await fetch(path, {
+		method,
+		credentials: "same-origin",
+		...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+	});
+	if (response.ok) return (response.status === 204 ? undefined : await response.json()) as T;
+	if (response.status === 401) announceSignedOut();
+	const answer = (await response.json().catch(() => ({}))) as { error?: string; error_description?: string; setting?: string };
+	throw new PartnerError(response.status, answer.error ?? "http_error", answer.error_description ?? response.statusText, answer.setting);
+}
+
+/** The adapters offered, or undefined when partner sign-in is off here. */
+export async function listAdapters(tenant: string): Promise<Adapter[] | undefined> {
+	try {
+		return (await request<{ adapters: Adapter[] }>(base(tenant, "partner-adapters"))).adapters;
+	} catch (error) {
+		if (error instanceof ApiError && error.status === 404) return undefined;
+		throw error;
+	}
+}
+export const listPartners = (tenant: string) => request<{ partners: Partner[] }>(base(tenant, "partners")).then((body) => body.partners);
+export const checkPartner = (tenant: string, id: string) => partnerCall<PartnerCheck>("POST", base(tenant, `partners/${encodeURIComponent(id)}/check`));
+export const listPartnerLinks = (tenant: string, id: string) => request<{ links: PartnerLink[] }>(base(tenant, `partners/${encodeURIComponent(id)}/links`)).then((body) => body.links);
+
+/** A partner change waiting for a fresh second factor: kept in this tab while the browser signs in again, then sent once. */
+export type PendingPartnerChange = { tenant: string; method: "POST" | "PATCH" | "DELETE"; path: string; body?: unknown };
+const PENDING = "wb:partner-change";
+
+export function stepUpFor(change: PendingPartnerChange, back: string): void {
+	sessionStorage.setItem(PENDING, JSON.stringify(change));
+	window.location.assign(`/auth/login?stepup=1&next=${encodeURIComponent(back)}`);
+}
+
+/** The change a step-up came back for, taken so it's sent at most once. */
+export function takePendingChange(tenant: string): PendingPartnerChange | undefined {
+	const raw = sessionStorage.getItem(PENDING);
+	if (raw === null) return undefined;
+	sessionStorage.removeItem(PENDING);
+	try {
+		const change = JSON.parse(raw) as PendingPartnerChange;
+		return change.tenant === tenant ? change : undefined;
+	} catch {
+		return undefined;
+	}
+}
+
+/** Sends a partner change. One answered `mfa_needed` goes to stepUpFor, and is sent again from there. */
+export const sendPartnerChange = <T = unknown>(change: PendingPartnerChange) => partnerCall<T>(change.method, change.path, change.body);
+
+/** The request a partner change makes, so a step-up can send it again. */
+export function partnerChange(tenant: string, kind: "create" | "update" | "link" | "unlink", args: { id?: string; input?: PartnerInput; subject?: string; user?: string }): PendingPartnerChange {
+	const one = `partners/${encodeURIComponent(args.id ?? "")}`;
+	switch (kind) {
+		case "create":
+			return { tenant, method: "POST", path: base(tenant, "partners"), body: args.input };
+		case "update":
+			return { tenant, method: "PATCH", path: base(tenant, one), body: args.input };
+		case "link":
+			return { tenant, method: "POST", path: base(tenant, `${one}/links`), body: { subject: args.subject, user_id: args.user } };
+		case "unlink":
+			return { tenant, method: "DELETE", path: base(tenant, `${one}/links/${encodeURIComponent(args.subject ?? "")}`) };
+	}
 }

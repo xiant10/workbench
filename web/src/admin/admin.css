@@ -117,3 +117,19 @@
 	.org-search { max-width: none; margin-left: 0; }
 	.org-node-add, .org-person > .ghost { opacity: 1; }
 }
+
+/* Partner sign-in */
+.partner-row { flex-wrap: wrap; }
+.partner-row .row-main { min-width: 0; flex: 1 1 32rem; }
+.partner-row .secret-link { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) auto; gap: 0.5rem; }
+.partner-row .secret-link code { font-size: 0.8rem; }
+.partner-form fieldset { border: none; padding: 0; margin: 0; display: grid; gap: 0.35rem; }
+.partner-form legend { padding: 0; margin-bottom: 0.2rem; color: var(--muted); font-size: 0.87rem; }
+.partner-form .with-label { justify-content: flex-start; color: var(--text); white-space: normal; }
+.partner-form .with-label input { width: auto; margin: 0; }
+.partner-form details { display: grid; gap: 0.5rem; }
+.partner-form summary { cursor: pointer; color: var(--muted); }
+.check-result dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.15rem 0.75rem; margin: 0.3rem 0 0; font-size: 0.85rem; }
+.check-result dl > div { display: contents; }
+.check-result dt { color: var(--muted); }
+.check-result dd { margin: 0; overflow-wrap: anywhere; }
