@@ -49,4 +49,6 @@ for the assistant, and any shared word an app translates differently.
 Workbench's proxy or the app's own `/api`. A refusal is an `ApiError` that also carries what would fit: `errors` with
 `allowed` values or the `expected` format, the current `revision`, the `needs` of an action's declared state, and
 `allowed` names for an unknown one. Given the object it acts on, `ActionForm` offers an enum parameter only the values
-the object's entry lists as `open`, labelled from the type's `value_info` (`paramChoices`).
+the object's entry lists as `open`, labelled from the type's `value_info` (`paramChoices`). A
+transition parameter (`transition`) offers the object's open transitions by their own labels (`transitionsOf`), and a
+descriptor whose tenant configuration broke a rule says `tenant.partial`.

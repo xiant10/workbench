@@ -117,7 +117,8 @@ export function ObjectTable({ descriptor, type, objects, columns, onOpen }: { de
 
 /**
  * A form for one action's parameters, with the tenant layer's values for its enums. Given the object it acts on, an
- * enum offers only the values its entry lists as open, labelled from the type's value_info. `onSubmit` gets the typed
+ * enum offers only the values its entry lists as open, labelled from the type's value_info, and a transition parameter
+ * its open transitions, by their labels. `onSubmit` gets the typed
  * params and answers the field errors to show, empty when it went through.
  */
 export function ActionForm({ descriptor, action, object, initial = {}, onSubmit, onCancel }: { descriptor: Descriptor; action: string; object?: ObjectAnswer; initial?: Record<string, unknown>; onSubmit: (params: Record<string, unknown>) => Promise<FieldError[]>; onCancel?: () => void }) {

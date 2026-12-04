@@ -27,6 +27,20 @@ export interface Property {
 export interface Param extends Omit<Property, "derived" | "sources" | "variant"> {
 	required?: boolean;
 	label?: boolean;
+	/** The enum property of the action's type whose transitions this parameter picks: its values are their IDs. */
+	transition?: string;
+}
+
+/** One declared change of an enum property, from any of `from` to `to`, on objects of `variant` (every variant when absent). */
+export interface Transition {
+	id: string;
+	label?: string;
+	label_zh?: string;
+	from: string[];
+	to: string;
+	variant?: string;
+	/** "never": only people take it. */
+	agent?: "never";
 }
 
 export interface Link {
@@ -49,6 +63,8 @@ export interface ObjectType {
 	text_search?: string[];
 	/** The enum property that says which tenant properties (by their variant) an object carries. */
 	variant_by?: string;
+	/** A fixed lifecycle: the transitions of its enum properties, by property. */
+	transitions?: Record<string, Transition[]>;
 }
 
 export interface ActionType {
@@ -89,7 +105,9 @@ export interface ValueInfo {
 
 export interface TenantLayer {
 	revision: number;
-	object_types?: Record<string, { values?: Record<string, string[]>; value_info?: Record<string, ValueInfo[]>; properties?: Record<string, Property>; links?: Record<string, { values?: Record<string, string[]>; properties?: Record<string, Property> }> }>;
+	/** Parts of the tenant's configuration broke a rule and were left out. */
+	partial?: boolean;
+	object_types?: Record<string, { values?: Record<string, string[]>; value_info?: Record<string, ValueInfo[]>; transitions?: Record<string, Transition[]>; properties?: Record<string, Property>; links?: Record<string, { values?: Record<string, string[]>; properties?: Record<string, Property> }> }>;
 	action_types?: Record<string, { values: Record<string, string[]> }>;
 }
 
@@ -458,11 +476,12 @@ export function propertiesOf(d: Descriptor, type: string): Record<string, Proper
 	return out;
 }
 
-/** An action's parameters with the values its tenant layer adds. */
+/** An action's parameters with the values its tenant layer adds; a transition parameter's are its transitions' IDs. */
 export function paramsOf(d: Descriptor, action: string): Record<string, Param> {
 	const out: Record<string, Param> = {};
+	const on = d.action_types[action]?.on;
 	for (const [name, p] of Object.entries(d.action_types[action]?.params ?? {})) {
-		const added = d.tenant.action_types?.[action]?.values[name] ?? [];
+		const added = p.transition !== undefined && on !== undefined ? transitionsOf(d, on, p.transition).map((t) => t.id) : (d.tenant.action_types?.[action]?.values[name] ?? []);
 		out[name] = added.length > 0 ? { ...p, values: [...new Set([...(p.values ?? []), ...added])] } : p;
 	}
 	return out;
@@ -517,13 +536,28 @@ export function valueLabel(d: Descriptor, type: string | undefined, name: string
 	return value;
 }
 
-/** The choices a form offers for an enum parameter: the object's open values when it lists them, else the declared ones, labelled. */
+/** A type's transitions of a property, the core's then the tenant layer's. */
+export function transitionsOf(d: Descriptor, type: string, property: string): Transition[] {
+	return [...(d.object_types[type]?.transitions?.[property] ?? []), ...(d.tenant.object_types?.[type]?.transitions?.[property] ?? [])];
+}
+
+/**
+ * The choices a form offers for an enum parameter: the object's open values when it lists them, else the declared
+ * ones, labelled. A transition parameter's are its open transitions, labelled with the transitions' own labels.
+ */
 export function paramChoices(d: Descriptor, action: string, name: string, object: ObjectAnswer | undefined, language: Language): { value: string; label: string }[] {
 	const p = paramsOf(d, action)[name];
 	const values = openValues(object, action, name) ?? p?.values ?? [];
 	const type = d.action_types[action]?.on;
 	const variantBy = type === undefined ? undefined : d.object_types[type]?.variant_by;
 	const variant = variantBy === undefined ? undefined : (object?.properties[variantBy] as string | undefined);
+	if (p?.transition !== undefined && type !== undefined) {
+		const all = transitionsOf(d, type, p.transition);
+		return values.map((value) => {
+			const t = all.find((x) => x.id === value && (x.variant === undefined || x.variant === variant)) ?? all.find((x) => x.id === value);
+			return { value, label: (language === "zh" ? t?.label_zh : t?.label) ?? t?.label ?? value };
+		});
+	}
 	return values.map((value) => ({ value, label: valueLabel(d, type, name, value, variant, language) }));
 }
 
