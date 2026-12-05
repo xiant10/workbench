@@ -65,6 +65,10 @@ export interface ObjectType {
 	variant_by?: string;
 	/** A fixed lifecycle: the transitions of its enum properties, by property. */
 	transitions?: Record<string, Transition[]>;
+	/** The filter operators and combinations its search takes: eq, in, lt, gt, contains and and, plus any of ne, not_in, exists and or. */
+	filter_ops?: string[];
+	/** A search on it may count by an enum or boolean property (count_by). */
+	count_by?: boolean;
 }
 
 export interface ActionType {
@@ -158,6 +162,8 @@ export interface SearchAnswer {
 	/** How many match in the caller's scope, whatever the page, up to 1,000; total_capped says there are more. */
 	total?: number;
 	total_capped?: boolean;
+	/** With count_by: the matches with each value, and value null for those with none, each up to 1,000. */
+	counts?: { value: string | boolean | null; count: number; capped?: boolean }[];
 }
 
 export interface FieldError {
