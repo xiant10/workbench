@@ -216,6 +216,21 @@ export interface Proposal {
 	agent: string;
 	created_at: string;
 	expires_at: string;
+	/** The batch it was drafted in, confirmed or dismissed together or one by one. */
+	group?: ProposalGroup;
+}
+
+/** A batch of drafts an agent made in one call. */
+export interface ProposalGroup {
+	id: string;
+	title: string;
+}
+
+/** One draft's outcome when its group is confirmed: the applied object, or the refusal it got, after which it stays open. */
+export interface GroupResult {
+	proposal: string;
+	object?: ObjectAnswer | null;
+	error?: { code: string; message?: string; errors?: unknown[]; revision?: number; needs?: unknown };
 }
 
 /** An applied action the person can still undo, until expires_at. agent is set when an agent applied it with its _act tool. */
@@ -452,6 +467,16 @@ export class OntologyClient {
 
 	async dismiss(module: string, id: string): Promise<void> {
 		await this.call(this.module(module), "POST", `/v1/proposals/${encodeURIComponent(id)}/dismiss`, {});
+	}
+
+	/** Confirms a group's open drafts one after another; a refused one stays open, with its refusal in the results. */
+	async confirmGroup(module: string, id: string): Promise<GroupResult[]> {
+		return (await this.call<{ results: GroupResult[] }>(this.module(module), "POST", `/v1/proposals/groups/${encodeURIComponent(id)}/confirm`, {})).results;
+	}
+
+	/** Dismisses a group's open drafts, answering their IDs. */
+	async dismissGroup(module: string, id: string): Promise<string[]> {
+		return (await this.call<{ dismissed: string[] }>(this.module(module), "POST", `/v1/proposals/groups/${encodeURIComponent(id)}/dismiss`, {})).dismissed;
 	}
 }
 

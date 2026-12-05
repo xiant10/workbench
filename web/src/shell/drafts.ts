@@ -4,7 +4,7 @@
  * so they're tested without a browser; Drafts.tsx draws them.
  */
 import { ApiError } from "../kit/api.ts";
-import type { Descriptor, Done as DoneEntry, OntologyClient, Proposal, ResolvedObject } from "../kit/ontology.ts";
+import type { Descriptor, Done as DoneEntry, OntologyClient, Proposal, ProposalGroup, ResolvedObject } from "../kit/ontology.ts";
 
 export interface Draft {
 	module: string;
@@ -121,4 +121,59 @@ export async function confirmDraft(client: OntologyClient, draft: Draft, revisio
 /** The ID in a person reference, auth:user:<id>, or undefined for any other value. */
 export function personID(value: unknown): string | undefined {
 	return typeof value === "string" && value.startsWith("auth:user:") ? value.slice("auth:user:".length) : undefined;
+}
+
+/** A batch of drafts an agent made in one call, which Home shows as one card. */
+export interface DraftGroup {
+	module: string;
+	descriptor: Descriptor;
+	group: ProposalGroup;
+	/** Oldest first, the order Confirm all applies them in. */
+	drafts: Draft[];
+}
+
+/**
+ * Drafts with each module's groups gathered into one entry, placed where the group's newest draft would be; drafts
+ * made alone stay as they are. The order of `drafts` (newest first) is kept otherwise.
+ */
+export function groupDrafts(drafts: Draft[]): (Draft | DraftGroup)[] {
+	const out: (Draft | DraftGroup)[] = [];
+	const groups = new Map<string, DraftGroup>();
+	for (const draft of drafts) {
+		const group = draft.proposal.group;
+		if (group === undefined) {
+			out.push(draft);
+			continue;
+		}
+		const key = `${draft.module}:${group.id}`;
+		const found = groups.get(key);
+		if (found) {
+			found.drafts.unshift(draft);
+			continue;
+		}
+		const entry: DraftGroup = { module: draft.module, descriptor: draft.descriptor, group, drafts: [draft] };
+		groups.set(key, entry);
+		out.push(entry);
+	}
+	return out;
+}
+
+export function isGroup(entry: Draft | DraftGroup): entry is DraftGroup {
+	return "group" in entry && "drafts" in entry;
+}
+
+/** Why a draft Confirm all left open: its record changed since (stale), or another refusal by its code. */
+export type Refusal = { stale: true; revision?: number } | { stale: false; code: string };
+
+/**
+ * Confirms a group's open drafts, as the person. It isn't all or nothing: the module applies each it can and keeps the
+ * others open, which this answers by proposal ID with why.
+ */
+export async function confirmGroup(client: OntologyClient, group: DraftGroup): Promise<Record<string, Refusal>> {
+	const refused: Record<string, Refusal> = {};
+	for (const result of await client.confirmGroup(group.module, group.group.id)) {
+		if (result.error === undefined) continue;
+		refused[result.proposal] = result.error.code === "stale_revision" ? { stale: true, revision: result.error.revision } : { stale: false, code: result.error.code };
+	}
+	return refused;
 }

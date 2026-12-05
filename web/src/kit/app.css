@@ -1503,3 +1503,6 @@ label > input, label > select, label > textarea { color: var(--text); font-size:
 .ontology-table th, .ontology-table td { text-align: left; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--line); }
 .ontology-table th { color: var(--muted); font-weight: 600; }
 .ontology-table .link-button { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-align: left; }
+
+/* A group's drafts that Confirm all left open, and why. */
+.ontology-refused { color: var(--danger); margin: 0.25rem 0; padding-left: 1.25rem; }
