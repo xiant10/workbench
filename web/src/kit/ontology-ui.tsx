@@ -16,6 +16,7 @@ import {
 	paramsOf,
 	paramValue,
 	type Proposal,
+	type ProposalGroup,
 	propertiesOf,
 	propertyLabel,
 	type ResolvedObject,
@@ -218,6 +219,66 @@ export function ProposalCard({ descriptor, proposal, onConfirm, onDismiss }: { d
 					{t("Confirm")}
 				</button>
 			</div>
+		</section>
+	);
+}
+
+/**
+ * A batch of drafts as one card: its title, how many it holds, Confirm all and Dismiss all, opening to each draft with
+ * its own Confirm and Dismiss. `refused` names each draft a Confirm all left open, with why, which the card shows and
+ * keeps open. Confirm all applies the drafts one by one: it isn't all or nothing.
+ */
+export function ProposalGroupCard({
+	descriptor,
+	group,
+	proposals,
+	refused = {},
+	onConfirmAll,
+	onDismissAll,
+	onConfirm,
+	onDismiss,
+}: {
+	descriptor: Descriptor;
+	group: ProposalGroup;
+	proposals: Proposal[];
+	refused?: Record<string, string>;
+	onConfirmAll: () => void;
+	onDismissAll: () => void;
+	onConfirm: (proposal: Proposal) => void;
+	onDismiss: (proposal: Proposal) => void;
+}) {
+	const { t, ago, language } = useI18n();
+	const reasons = proposals.filter((p) => refused[p.id] !== undefined);
+	const [open, setOpen] = useState(reasons.length > 0);
+	const newest = proposals.reduce((at, p) => Math.max(at, Date.parse(p.created_at)), 0);
+	return (
+		<section className="card ontology-proposal ontology-proposal-group" aria-label={group.title}>
+			<p className="ontology-type">
+				{t("For you to confirm")} · {t("{n} drafts", { n: proposals.length })} · {ago(newest)}
+			</p>
+			<h3>{group.title}</h3>
+			{reasons.length > 0 && (
+				<ul className="ontology-refused" role="status">
+					{reasons.map((p) => (
+						<li key={p.id}>
+							{actionLabel(descriptor, p.action, language)}: {refused[p.id]}
+						</li>
+					))}
+				</ul>
+			)}
+			<div className="row-actions">
+				<button type="button" onClick={() => setOpen(!open)} aria-expanded={open}>
+					{open ? t("Hide each") : t("Show each")}
+				</button>
+				<button type="button" onClick={onDismissAll}>
+					{t("Dismiss all")}
+				</button>
+				<button type="button" className="primary" onClick={onConfirmAll}>
+					{t("Confirm all")}
+				</button>
+			</div>
+			{open &&
+				proposals.map((p) => <ProposalCard key={p.id} descriptor={descriptor} proposal={p} onConfirm={() => onConfirm(p)} onDismiss={() => onDismiss(p)} />)}
 		</section>
 	);
 }

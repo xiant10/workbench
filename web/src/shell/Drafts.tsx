@@ -6,7 +6,7 @@ import { useI18n } from "../lib/i18n.tsx";
 import { useFeedback } from "../lib/ui.tsx";
 import { useModules } from "../modules/index.tsx";
 import { recordPage } from "../modules/useNotifications.ts";
-import { confirmDraft, type Done, type Draft, loadDrafts, personID, undoable, undoDone } from "./drafts.ts";
+import { confirmDraft, confirmGroup, type Done, type Draft, type DraftGroup, groupDrafts, isGroup, loadDrafts, personID, type Refusal, undoable, undoDone } from "./drafts.ts";
 import { useWorkspace } from "./workspace.ts";
 
 /**
@@ -29,9 +29,15 @@ export function Drafts({ object }: { object?: string }) {
 				<section className="always drafts">
 					<h2>{t("For you to confirm")}</h2>
 					<p className="quiet">{t("Your assistant drafted these. Nothing changes until you confirm.")}</p>
-					{list.map((draft) => (
-						<DraftCard key={`${draft.module}:${draft.proposal.id}`} client={client} draft={draft} showRecord={object === undefined} />
-					))}
+					{object === undefined
+						? groupDrafts(list).map((entry) =>
+								isGroup(entry) ? (
+									<DraftGroupCard key={`${entry.module}:group:${entry.group.id}`} client={client} entry={entry} />
+								) : (
+									<DraftCard key={`${entry.module}:${entry.proposal.id}`} client={client} draft={entry} showRecord />
+								),
+							)
+						: list.map((draft) => <DraftCard key={`${draft.module}:${draft.proposal.id}`} client={client} draft={draft} showRecord={false} />)}
 					{failed.length > 0 && (
 						<p className="quiet" role="status">
 							{t("Some drafts couldn't be loaded: {modules}.", { modules: failed.join(", ") })}
@@ -98,13 +104,80 @@ function DoneCard({ client, item, showRecord }: { client: OntologyClient; item: 
 	);
 }
 
-function DraftCard({ client, draft, showRecord }: { client: OntologyClient; draft: Draft; showRecord: boolean }) {
+/**
+ * A batch of drafts as one card: its title, how many, Confirm all and Dismiss all, opening to each draft. Confirm all
+ * applies each draft it can; the card then names those the module kept open, and why, and opens to them.
+ */
+function DraftGroupCard({ client, entry }: { client: OntologyClient; entry: DraftGroup }) {
+	const { language, t, ago, describe } = useI18n();
+	const { toast } = useFeedback();
+	const queryClient = useQueryClient();
+	const [open, setOpen] = useState(false);
+	const [refused, setRefused] = useState<Record<string, Refusal>>({});
+	const done = () => void queryClient.invalidateQueries();
+	const confirm = useMutation({
+		mutationFn: () => confirmGroup(client, entry),
+		onSuccess: (answer) => {
+			setRefused(answer);
+			if (Object.keys(answer).length > 0) setOpen(true);
+			done();
+		},
+		onError: (error) => toast(describe(error)),
+	});
+	const dismiss = useMutation({ mutationFn: () => client.dismissGroup(entry.module, entry.group.id), onSuccess: done, onError: (error) => toast(describe(error)) });
+	const busy = confirm.isPending || dismiss.isPending;
+	const newest = Math.max(...entry.drafts.map((d) => Date.parse(d.proposal.created_at)));
+	const actions = [...new Set(entry.drafts.map((d) => actionLabel(entry.descriptor, d.proposal.action, language)))].join(", ");
+	const kept = entry.drafts.filter((d) => refused[d.proposal.id] !== undefined);
+	return (
+		<article className="card ontology-proposal ontology-proposal-group" aria-label={entry.group.title}>
+			<p className="ontology-type">
+				{t("Drafted by your assistant {when}", { when: ago(newest) })} · {t("{n} drafts", { n: entry.drafts.length })}
+			</p>
+			<h3>{entry.group.title}</h3>
+			<p className="quiet">{actions}</p>
+			{kept.length > 0 && (
+				<ul className="inline-error" role="alert">
+					{kept.map((d) => {
+						const why = refused[d.proposal.id] as Refusal;
+						const label = actionLabel(entry.descriptor, d.proposal.action, language);
+						return (
+							<li key={d.proposal.id}>
+								{why.stale
+									? t("{action}: this changed since it was drafted.", { action: label })
+									: t("{action}: couldn't be applied ({code}).", { action: label, code: why.code })}
+							</li>
+						);
+					})}
+				</ul>
+			)}
+			<div className="row-actions">
+				<button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+					{open ? t("Hide each") : t("Show each")}
+				</button>
+				<button type="button" disabled={busy} onClick={() => dismiss.mutate()}>
+					{t("Dismiss all")}
+				</button>
+				<button type="button" className="primary" disabled={busy} onClick={() => confirm.mutate()}>
+					{t("Confirm all")}
+				</button>
+			</div>
+			{open &&
+				entry.drafts.map((d) => {
+					const why = refused[d.proposal.id];
+					return <DraftCard key={d.proposal.id} client={client} draft={d} showRecord inGroup stale={why?.stale ? why.revision : undefined} />;
+				})}
+		</article>
+	);
+}
+
+function DraftCard({ client, draft, showRecord, inGroup = false, stale: startStale }: { client: OntologyClient; draft: Draft; showRecord: boolean; inGroup?: boolean; stale?: number }) {
 	const { language, t, ago, describe } = useI18n();
 	const { toast } = useFeedback();
 	const { path } = useWorkspace();
 	const modules = useModules();
 	const queryClient = useQueryClient();
-	const [stale, setStale] = useState<number>();
+	const [stale, setStale] = useState<number | undefined>(startStale);
 	const Person = modules.find((m) => m.PersonName !== undefined)?.PersonName;
 	// A confirmed draft can change anything on screen, such as the task it sent.
 	const done = () => void queryClient.invalidateQueries();
@@ -124,6 +197,7 @@ function DraftCard({ client, draft, showRecord }: { client: OntologyClient; draf
 				{t("Drafted by your assistant {when}", { when: ago(Date.parse(proposal.created_at)) })}
 			</p>
 			<h3>{actionLabel(descriptor, proposal.action, language)}</h3>
+			{!inGroup && proposal.group && <p className="quiet">{t("Part of “{title}”", { title: proposal.group.title })}</p>}
 			{showRecord && proposal.object && <RefChip reference={proposal.object} resolved={draft.resolved} descriptor={descriptor} href={page && path(page)} />}
 			<dl className="ontology-properties">
 				{Object.entries(proposal.params).map(([name, value]) => {

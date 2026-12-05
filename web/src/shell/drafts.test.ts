@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { OntologyClient, workbenchModules } from "../kit/ontology.ts";
-import { confirmDraft, loadDrafts, personID, undoable, undoDone } from "./drafts.ts";
+import { confirmDraft, confirmGroup, groupDrafts, isGroup, loadDrafts, personID, undoable, undoDone } from "./drafts.ts";
 
 const descriptor = (module: string) => ({ module, version: 1, object_types: {}, action_types: {}, restricted: [], interfaces: [], events: {}, tenant: { revision: 1 } });
 
@@ -148,5 +148,48 @@ describe("what agents did, to undo", () => {
 		expect(await undoDone(client, item)).toEqual({ done: true });
 		await expect(undoDone(client, item)).rejects.toMatchObject({ code: "forbidden" });
 		expect(calls.filter((call) => call.startsWith("POST /api/modules/collab/v1/undo/"))[0]).toBe("POST /api/modules/collab/v1/undo/undo_1 {}");
+	});
+});
+
+describe("groups of drafts", () => {
+	const d = descriptor("collab");
+	const draft = (id: string, at: string, group?: { id: string; title: string }) => ({
+		module: "collab",
+		descriptor: d,
+		proposal: { id, action: "work_item.set_status", object: `collab:work_item:${id}`, params: { to: "done" }, agent: "agent-ti", created_at: at, expires_at: "2099-01-01T00:00:00Z", ...(group ? { group } : {}) },
+	});
+	const batch = { id: "group_1", title: "Close this week's tasks" };
+
+	it("gathers a group's drafts into one entry where its newest was, oldest first inside", () => {
+		// Newest first, as loadDrafts sorts them.
+		const list = [draft("p4", "2026-12-05T10:03:00Z"), draft("p3", "2026-12-05T10:02:00Z", batch), draft("p2", "2026-12-05T10:01:00Z", batch), draft("p1", "2026-12-05T10:00:00Z")];
+		const grouped = groupDrafts(list);
+		expect(grouped.map((e) => (isGroup(e) ? `group:${e.drafts.map((x) => x.proposal.id).join(",")}` : e.proposal.id))).toEqual(["p4", "group:p2,p3", "p1"]);
+	});
+
+	it("answers the drafts Confirm all left open, and why", async () => {
+		const calls: string[] = [];
+		const fetch = async (input: string, init?: RequestInit) => {
+			const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+			if (input.endsWith("/v1/module")) return json({ id: "collab", api_version: 1, features: ["ontology"] });
+			if (input.endsWith("/v1/ontology")) return json(d);
+			calls.push(`${init?.method ?? "GET"} ${input}`);
+			return new Response(
+				JSON.stringify({
+					results: [
+						{ proposal: "p2", object: { ref: "collab:work_item:p2" } },
+						{ proposal: "p3", error: { code: "stale_revision", revision: 4 } },
+						{ proposal: "p5", error: { code: "forbidden" } },
+					],
+				}),
+				{ status: 200, headers: { "content-type": "application/json" } },
+			);
+		};
+		const client = new OntologyClient({ modules: workbenchModules(["collab"]), fetch: fetch as typeof globalThis.fetch });
+		await client.load();
+		const group = { module: "collab", descriptor: d, group: batch, drafts: [draft("p2", "2026-12-05T10:01:00Z", batch), draft("p3", "2026-12-05T10:02:00Z", batch)] };
+		const refused = await confirmGroup(client, group);
+		expect(calls).toEqual(["POST /api/modules/collab/v1/proposals/groups/group_1/confirm"]);
+		expect(refused).toEqual({ p3: { stale: true, revision: 4 }, p5: { stale: false, code: "forbidden" } });
 	});
 });

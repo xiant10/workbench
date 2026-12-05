@@ -23,6 +23,8 @@ type State = {
 	undos?: Record<string, unknown>[];
 	undone?: string[];
 	conflict?: boolean;
+	/** Drafts a group confirm finds stale. */
+	staleInGroup?: string[];
 };
 
 async function open(page: Page, path: string, state: State) {
@@ -68,6 +70,28 @@ async function open(page: Page, path: string, state: State) {
 			if (state.stale && body.revision !== 4) return json({ error: "stale_revision", message: "" }, 409);
 			state.confirmed.push(`prp_send@${body.revision ?? "drafted"}`);
 			state.proposals = state.proposals.filter((p) => p.id !== "prp_send");
+			return json({ object: null });
+		}
+		const group = pathname.match(/^\/api\/modules\/collab\/v1\/proposals\/groups\/([^/]+)\/(confirm|dismiss)$/);
+		if (group) {
+			const members = state.proposals.filter((p) => (p.group as { id: string } | undefined)?.id === group[1]);
+			if (group[2] === "dismiss") {
+				state.proposals = state.proposals.filter((p) => !members.includes(p));
+				return json({ dismissed: members.map((p) => p.id) });
+			}
+			const results = members.map((p) => {
+				if (state.staleInGroup?.includes(p.id as string)) return { proposal: p.id, error: { code: "stale_revision", revision: 4 } };
+				state.confirmed.push(p.id as string);
+				state.proposals = state.proposals.filter((q) => q.id !== p.id);
+				return { proposal: p.id, object: null };
+			});
+			return json({ results });
+		}
+		const single = pathname.match(/^\/api\/modules\/collab\/v1\/proposals\/(prp_g\d)\/confirm$/);
+		if (single) {
+			const body = request.postDataJSON() as { revision?: number };
+			state.confirmed.push(`${single[1]}@${body.revision ?? "drafted"}`);
+			state.proposals = state.proposals.filter((p) => p.id !== single[1]);
 			return json({ object: null });
 		}
 		if (pathname === "/api/modules/collab/v1/proposals/prp_send/dismiss") {
@@ -166,4 +190,34 @@ test("Done for you reads in Chinese", async ({ page }) => {
 	await open(page, "/t/ten_a/", { proposals: [], confirmed: [], stale: false, undos: [madeTask], language: "zh-Hans" });
 	const done = page.locator("section", { has: page.getByRole("heading", { name: "已为您完成" }) });
 	await expect(done.getByRole("article", { name: "新建任务" }).getByRole("button", { name: "撤销" })).toBeVisible();
+});
+
+const batch = { id: "group_1", title: "Hand both quotes to Bob" };
+const groupDraft = (id: string, task: string, minutes: number) => ({ ...sendDraft, id, object: `collab:work_item:${task}`, created_at: iso(minutes), group: batch });
+
+test("a batch of drafts is one card, and Confirm all applies them", async ({ page }) => {
+	const state: State = { proposals: [groupDraft("prp_g1", "wi_1", 6), groupDraft("prp_g2", "wi_7", 5)], confirmed: [], stale: false };
+	await open(page, "/t/ten_a/", state);
+	const card = page.getByRole("article", { name: "Hand both quotes to Bob" });
+	await expect(card.getByText("2 drafts")).toBeVisible();
+	await expect(page.getByRole("article", { name: "Send" })).toHaveCount(0);
+	await card.getByRole("button", { name: "Show each" }).click();
+	await expect(card.getByRole("article", { name: "Send" })).toHaveCount(2);
+	await card.getByRole("button", { name: "Confirm all" }).click();
+	await expect(page.getByRole("article", { name: "Hand both quotes to Bob" })).toHaveCount(0);
+	expect(state.confirmed).toEqual(["prp_g1", "prp_g2"]);
+});
+
+test("Confirm all names a draft whose task changed and keeps it, to confirm anyway", async ({ page }) => {
+	const state: State = { proposals: [groupDraft("prp_g1", "wi_1", 6), groupDraft("prp_g2", "wi_7", 5)], confirmed: [], stale: false, staleInGroup: ["prp_g1"] };
+	await open(page, "/t/ten_a/", state);
+	const card = page.getByRole("article", { name: "Hand both quotes to Bob" });
+	await card.getByRole("button", { name: "Confirm all" }).click();
+	await expect(card.getByRole("alert").first()).toContainText("Send: this changed since it was drafted.");
+	expect(state.confirmed).toEqual(["prp_g2"]);
+	const kept = card.getByRole("article", { name: "Send" });
+	await expect(kept).toHaveCount(1);
+	await kept.getByRole("button", { name: "Confirm anyway" }).click();
+	await expect(page.getByRole("article", { name: "Hand both quotes to Bob" })).toHaveCount(0);
+	expect(state.confirmed).toEqual(["prp_g2", "prp_g1@4"]);
 });
