@@ -34,7 +34,7 @@ export function StatusPill({ doc, admin }: { doc: api.Doc; admin: boolean }) {
 	const { t } = useI18n();
 	if (doc.state === "deleted") return <span className="pill kn-muted">{t("In trash")}</span>;
 	const pending = admin && doc.latest_version !== doc.published_version;
-	if (pending && (doc.processing === "queued" || doc.processing === "processing")) return <span className="pill kn-busy">{t(processingLabel(doc.processing))}</span>;
+	if (pending && (doc.processing === "queued" || doc.processing === "processing" || doc.processing === "indexing")) return <span className="pill kn-busy">{t(processingLabel(doc.processing))}</span>;
 	if (pending && doc.processing === "failed") return <span className="pill kn-failed">{t("Failed")}</span>;
 	if (doc.published_version === 0) return <span className="pill kn-draft">{t("Draft")}</span>;
 	return <span className="pill kn-live">{t("Published v{version}", { version: doc.published_version })}</span>;

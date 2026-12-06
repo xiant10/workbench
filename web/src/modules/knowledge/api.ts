@@ -27,7 +27,9 @@ export type Version = {
 	ever_published: boolean;
 	text?: string;
 };
-export type Hit = { id: string; title: string; version: number; text: string };
+export type Hit = { id: string; title: string; version: number; text: string; offset: number };
+/** How a search ran: by meaning and words, words only, or words only because semantic search failed. */
+export type RetrievalMode = "hybrid" | "lexical" | "lexical_degraded";
 const page = <T,>(items: T[], next?: string): Page<T> => ({ items, ...(next ? { next } : {}) });
 export const basesPage = async (cursor: string) => {
 	const p = await request<{ bases: Base[]; next_cursor?: string }>(`${root}/bases?limit=50&cursor=${encodeURIComponent(cursor)}`);
@@ -60,9 +62,10 @@ export const upload = (data: FormData, key: string, id?: string) =>
 		body: data,
 	});
 export const search = (query: string, base_id: string, collection: string = "") =>
-	postJSON<{ results: Hit[] }>(`${root}/search`, { query, base_id, ...(collection ? { collection_ids: [collection] } : {}) });
+	postJSON<{ results: Hit[]; retrieval_mode: RetrievalMode }>(`${root}/search`, { query, base_id, ...(collection ? { collection_ids: [collection] } : {}) });
 export function message(e: unknown) {
 	if (e instanceof ApiError) {
+		if (e.status === 409 && e.code === "index_pending") return "This version is still being prepared for search. Try again shortly.";
 		if (e.status === 409) return "This item changed. Refresh and review it before trying again.";
 		if (e.status === 413) return "Each file must be no larger than 10 MiB.";
 		if (e.status === 415) return "Use a valid UTF-8 text, Markdown, PDF, or DOCX file.";
