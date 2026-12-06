@@ -65,7 +65,6 @@ export const search = (query: string, base_id: string, collection: string = "") 
 	postJSON<{ results: Hit[]; retrieval_mode: RetrievalMode }>(`${root}/search`, { query, base_id, ...(collection ? { collection_ids: [collection] } : {}) });
 export function message(e: unknown) {
 	if (e instanceof ApiError) {
-		if (e.status === 409 && e.code === "index_pending") return "This version is still being prepared for search. Try again shortly.";
 		if (e.status === 409) return "This item changed. Refresh and review it before trying again.";
 		if (e.status === 413) return "Each file must be no larger than 10 MiB.";
 		if (e.status === 415) return "Use a valid UTF-8 text, Markdown, PDF, or DOCX file.";

@@ -245,7 +245,7 @@ function Documents({ admin, view, set, setMissing, sets, baseName, open, upload,
 	const docs = usePaged(
 		["knowledge", tenant, "list", admin, base, trash, collection],
 		(cursor) => api.documentsPage(admin, { base, collection, state: trash ? "deleted" : "active" }, cursor),
-		{ gcTime: 0, refetchInterval: (items) => (!admin ? false : items?.some((d) => d.processing === "queued" || d.processing === "processing" || d.processing === "indexing") ? 3000 : 30000) },
+		{ gcTime: 0, refetchInterval: (items) => (!admin ? false : items?.some((d) => d.processing === "queued" || d.processing === "processing") ? 3000 : 30000) },
 	);
 	const hits = useQuery({
 		gcTime: 0,

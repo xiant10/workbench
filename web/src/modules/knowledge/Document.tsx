@@ -45,7 +45,7 @@ export function Document({ id, admin, back }: { id: string; admin: boolean; back
 		queryKey: ["knowledge", tenant, "version", id, selected, admin],
 		queryFn: () => api.version(id, selected, admin),
 		enabled: selected > 0,
-		refetchInterval: (q) => (admin && (q.state.data?.state === "queued" || q.state.data?.state === "processing" || q.state.data?.state === "indexing") ? 3000 : false),
+		refetchInterval: (q) => (admin && (q.state.data?.state === "queued" || q.state.data?.state === "processing") ? 3000 : false),
 	});
 	const other = useQuery({ gcTime: 0, queryKey: ["knowledge", tenant, "version", id, compare, admin], queryFn: () => api.version(id, compare, admin), enabled: compare > 0 });
 	const refresh = () => client.invalidateQueries({ queryKey: ["knowledge", tenant] });

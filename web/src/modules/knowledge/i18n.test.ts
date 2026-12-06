@@ -50,9 +50,8 @@ describe("Knowledge localization", () => {
 		const keys = [
 			...[400, 403, 404, 409, 413, 415, 500].map((status) => message(new ApiError(status, "test", "test"))),
 			message(new Error("offline")),
-			message(new ApiError(409, "index_pending", "index_pending")),
 			"Search is matching words only for now.",
-			...["queued", "processing", "indexing", "ready", "failed", "discarded", "cancelled", "unknown"].map(processingLabel),
+			...["queued", "processing", "ready", "failed", "discarded", "cancelled", "unknown"].map(processingLabel),
 			...[
 				"invalid_file",
 				"parser_unavailable",
@@ -66,8 +65,6 @@ describe("Knowledge localization", () => {
 				"empty_document",
 				"invalid_encoding",
 				"ocr_required",
-				"too_large_to_index",
-				"embedding_profile_mismatch",
 				"unknown",
 			].map(ingestionErrorLabel),
 			...[
@@ -76,7 +73,6 @@ describe("Knowledge localization", () => {
 				"publish",
 				"ready",
 				"failed",
-				"indexing",
 				"unpublish",
 				"rename",
 				"retry",
@@ -92,11 +88,6 @@ describe("Knowledge localization", () => {
 			].map((code) => activityLabel(`knowledge.${code}`)),
 		];
 		expect(keys.filter((key) => !ZH[key])).toEqual([]);
-	});
-	it("tells a pending index apart from an edit conflict", () => {
-		expect(message(new ApiError(409, "index_pending", "index_pending"))).toBe("This version is still being prepared for search. Try again shortly.");
-		expect(message(new ApiError(409, "revision_conflict", "revision_conflict"))).toBe("This item changed. Refresh and review it before trying again.");
-		expect(processingLabel("indexing")).toBe("Indexing");
 	});
 	it("uses the app's locale for dates and confirmations", () => {
 		const sources = paths.map((file) => readFileSync(join(import.meta.dirname, file), "utf8")).join("\n");
