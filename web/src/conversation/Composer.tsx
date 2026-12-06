@@ -6,9 +6,15 @@ import type { Dictation, DictationError, DictationEvents } from "../lib/dictatio
 import { load, save } from "../lib/storage.ts";
 import type { ComposerMode } from "./reducer.ts";
 
-const MAX_IMAGE_BYTES = 8 << 20;
+/** What a harness with `images` takes (contracts/agent): 4 pictures of at most 5 MB each, in these types. */
+const MAX_IMAGE_BYTES = 5 << 20;
+const MAX_IMAGES = 4;
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
-type Image = { name: string; data: string; mimeType: string; url: string };
+/** `id` tells two copies of one picture apart. */
+type Image = { id: number; name: string; data: string; mimeType: string; url: string };
+
+let nextImage = 0;
 
 export type ComposerProps = {
 	/** Where the draft is kept, so it survives a reload or a sign-in. */
@@ -21,6 +27,8 @@ export type ComposerProps = {
 	autoFocus?: boolean;
 	suggestion?: { text: string; id: number };
 	toolbar?: ReactNode;
+	/** Whether pictures can be attached, pasted or dropped: the session reports `images`. */
+	images?: boolean;
 	onSend(input: PromptInput, text: string, images: number): void | Promise<void>;
 	onStop?(): void;
 	onStopAndSend?(input: PromptInput, text: string, images: number): void;
@@ -50,13 +58,13 @@ function readImage(file: File): Promise<Image> {
 		reader.onerror = () => reject(reader.error);
 		reader.onload = () => {
 			const url = reader.result as string;
-			resolve({ name: file.name, data: url.slice(url.indexOf(",") + 1), mimeType: file.type, url });
+			resolve({ id: (nextImage += 1), name: file.name, data: url.slice(url.indexOf(",") + 1), mimeType: file.type, url });
 		};
 		reader.readAsDataURL(file);
 	});
 }
 
-export function Composer({ draftKey, mode, canAddToRun = true, inCall, placeholder, autoFocus, suggestion, toolbar, onSend, onStop, onStopAndSend, onRetry, onVoice, voiceLabel, voiceStarting = false, onSignIn, onDictate }: ComposerProps) {
+export function Composer({ draftKey, mode, canAddToRun = true, inCall, placeholder, autoFocus, suggestion, toolbar, images: attachable = true, onSend, onStop, onStopAndSend, onRetry, onVoice, voiceLabel, voiceStarting = false, onSignIn, onDictate }: ComposerProps) {
 	const { t } = useI18n();
 	const [text, setText] = useState(() => load(`draft:${draftKey}`) ?? "");
 	const [images, setImages] = useState<Image[]>([]);
@@ -197,16 +205,28 @@ export function Composer({ draftKey, mode, canAddToRun = true, inCall, placehold
 		if (event.key === "Escape" && listening !== undefined) cancelListening();
 	};
 	const add = async (files: Iterable<File>) => {
-		if (sending.current) return;
-		for (const candidate of files) {
+		if (sending.current || !attachable) return;
+		// Copied first: a file input's list empties when the input is reset, before the first file is read.
+		const chosen = Array.from(files);
+		let count = images.length;
+		for (const candidate of chosen) {
 			if (!candidate.type.startsWith("image/")) {
 				setProblem(t("{name} isn't an image. Paste document text into the message instead.", { name: candidate.name }));
 				continue;
 			}
-			if (candidate.size > MAX_IMAGE_BYTES) {
-				setProblem(t("{name} is over the 8 MB limit.", { name: candidate.name }));
+			if (!IMAGE_TYPES.includes(candidate.type)) {
+				setProblem(t("{name} isn't a PNG, JPEG, WebP or GIF image.", { name: candidate.name }));
 				continue;
 			}
+			if (candidate.size > MAX_IMAGE_BYTES) {
+				setProblem(t("{name} is over the 5 MB limit.", { name: candidate.name }));
+				continue;
+			}
+			if (count >= MAX_IMAGES) {
+				setProblem(t("A message can carry at most 4 images. {name} wasn't added.", { name: candidate.name }));
+				continue;
+			}
+			count += 1;
 			try {
 				const image = await readImage(candidate);
 				setImages((current) => [...current, image]);
@@ -216,13 +236,13 @@ export function Composer({ draftKey, mode, canAddToRun = true, inCall, placehold
 		}
 	};
 	const onPaste = (event: ClipboardEvent) => {
-		if (event.clipboardData.files.length > 0) void add(event.clipboardData.files);
+		if (attachable && event.clipboardData.files.length > 0) void add(event.clipboardData.files);
 	};
 
 	const onDrop = (event: DragEvent) => {
 		event.preventDefault();
 		setDragging(false);
-		void add(event.dataTransfer.files);
+		if (attachable) void add(event.dataTransfer.files);
 	};
 
 	const busy = mode === "running" || mode === "stalled";
@@ -251,7 +271,7 @@ export function Composer({ draftKey, mode, canAddToRun = true, inCall, placehold
 			{images.length > 0 && (
 				<ul className="attachments">
 					{images.map((image) => (
-						<li key={image.url}>
+						<li key={image.id}>
 							<img src={image.url} alt={image.name} />
 							<button type="button" disabled={submitting} aria-label={t("Remove")} onClick={() => setImages((current) => current.filter((other) => other !== image))}>
 								<X size={12} aria-hidden="true" />
@@ -264,7 +284,7 @@ export function Composer({ draftKey, mode, canAddToRun = true, inCall, placehold
 				className={dragging ? "composer-box dragging" : "composer-box"}
 				onDragOver={(event) => {
 					event.preventDefault();
-					setDragging(true);
+					if (attachable) setDragging(true);
 				}}
 				onDragLeave={() => setDragging(false)}
 				onDrop={onDrop}
@@ -283,9 +303,11 @@ export function Composer({ draftKey, mode, canAddToRun = true, inCall, placehold
 				/>
 				<div className="composer-actions">
 					{toolbar}
-					<button type="button" className="icon-button" disabled={submitting || listening !== undefined} aria-label={t("Attach an image")} title={t("Attach an image")} onClick={() => file.current?.click()}>
-						<Paperclip size={17} aria-hidden="true" />
-					</button>
+					{attachable && (
+						<button type="button" className="icon-button" disabled={submitting || listening !== undefined} aria-label={t("Attach an image")} title={t("Attach an image")} onClick={() => file.current?.click()}>
+							<Paperclip size={17} aria-hidden="true" />
+						</button>
+					)}
 					{onDictate !== undefined && listening === undefined && (
 						<button type="button" className="icon-button" disabled={submitting || mode === "signed-out"} aria-label={t("Talk instead of typing")} title={t("Talk instead of typing")} onClick={() => void startListening()}>
 							<Mic size={17} aria-hidden="true" />
@@ -294,7 +316,7 @@ export function Composer({ draftKey, mode, canAddToRun = true, inCall, placehold
 					<input
 						ref={file}
 						type="file"
-						accept="image/*"
+						accept={IMAGE_TYPES.join(",")}
 						multiple
 						hidden
 						onChange={(event) => {

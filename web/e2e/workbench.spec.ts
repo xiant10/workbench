@@ -276,6 +276,9 @@ test.describe("M2: working results", () => {
 		await composer(page).fill("what is this");
 		await composer(page).press("Enter");
 		await page.waitForURL(/\/c\//);
+		// The page shows what it sent; agent-pi's transcript gives a count, which a reload shows.
+		await expect(page.getByRole("button", { name: "Image 1 of 1" })).toBeVisible();
+		await page.reload();
 		await expect(page.locator(".image-count")).toBeVisible();
 	});
 });

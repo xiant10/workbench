@@ -1,0 +1,9 @@
+/* A user message's pictures and the full-size viewer. Colors come from the kit's tokens. */
+.message-images { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.4rem 0 0; padding: 0; list-style: none; justify-content: flex-end; }
+.message-image { display: grid; place-items: center; width: 96px; height: 96px; padding: 0; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); overflow: hidden; cursor: zoom-in; color: var(--muted); }
+.message-image img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.message-image.loading, .message-image.missing { cursor: default; }
+.image-viewer { max-width: min(92vw, 1200px); max-height: 92vh; padding: 0; border: none; border-radius: 12px; background: var(--bg); color: var(--text); }
+.image-viewer::backdrop { background: rgb(0 0 0 / 0.7); }
+.image-viewer img { display: block; max-width: 100%; max-height: calc(92vh - 3rem); object-fit: contain; margin: 0 auto; }
+.image-viewer .close { display: block; margin: 0.5rem auto; }

@@ -46,7 +46,9 @@ Building it changed four things from this design:
 | Sign-out ends the session | It ends every t10 web app in the browser, and the browser's sign-in, through a one-minute ticket from `auth-server` | See "One sign-out" in [`auth-server/docs/sign-in-and-landing.md`](../../auth-server/docs/sign-in-and-landing.md) |
 | `cmd/workbench` embeds `web/dist` | `web/web.go` embeds it | Go can't embed a parent directory |
 
-`session.messages` also leaves out image data and tool results, so a reopened conversation shows how many images a message had, and each tool's name.
+`session.messages` also leaves out image data and tool results. A harness that reports `images` lists each message's `imageIds`, and a reopened conversation reads each picture through `session.image` and shows it as a thumbnail that opens full size. One that gives only a count shows the count, and each tool shows its name.
+
+Pictures: the composer offers attaching, pasting and dropping images only when the session reports `images`, or reports no capabilities. It takes PNG, JPEG, WebP and GIF, at most 4 per message and 5 MB each, and says which file broke a limit before anything is sent. A sent message shows what this page sent until the transcript's copy arrives. The Home composer has no session yet, so it always offers attaching; an agent without `images` refuses the picture there with a message.
 
 ## Goals and non-goals
 
@@ -613,7 +615,7 @@ Seventeen changes are needed, and the first five block milestone 1. All of these
 | `agent-pi` | `session.list` returns ID, profile, date and metadata, with no paging, and reads each session one at a time | Add `lastActiveAt`, `busy` and paging, and sort newest first | M1 |
 | `agent-pi` | `metadata` can only be set at `session.create`, so a title can't be set after the first message | Add `session.update` for title and pinned state | M1 |
 | `agent-pi` | `tool.started` carries only the tool's name | Add a short argument summary, redacted by plugin hooks, and a result summary on `tool.finished` | M2 |
-| `agent-pi` | `maxBodyBytes` defaults to 1,000,000, and images travel as base64 | Raise it in the workbench's agent config, or add an upload route | M2 |
+| `agent-pi` | `maxBodyBytes` defaults to 1,000,000, and images travel as base64 | Raise it in the workbench's agent config, or add an upload route. agent-ti takes 32 MB, and ai-gateway-agent 32 MiB | M2 |
 | `agent-pi` | A session's profile is fixed, and only the `voice` profile emits `speech` | Add `note` to `session.prompt` and `session.interrupt`. Done, uncommitted | M3 |
 | `t10-livekit-agent` | The agent joins one room, named by `-room` at startup | Join rooms on demand. Done, uncommitted | M3 |
 | `t10-livekit-agent` | The provider finds its session by profile and `metadata.identity`, so a call can't join a chosen conversation | Take the conversation's session ID from the room's name. Done, uncommitted | M3 |
