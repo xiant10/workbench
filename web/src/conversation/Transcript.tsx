@@ -1,15 +1,19 @@
-import { ArrowDown, Bot, Check, ChevronRight, CirclePlay, FileText, GitBranch, Image as ImageIcon, type LucideIcon, Pencil, RotateCcw, Share2, Sparkles, ThumbsDown, ThumbsUp, Trash2, Volume2, Zap } from "lucide-react";
+import { ArrowDown, Bot, Check, ChevronRight, CirclePlay, FileText, GitBranch, type LucideIcon, Pencil, RotateCcw, Share2, Sparkles, ThumbsDown, ThumbsUp, Trash2, Volume2, Zap } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../lib/i18n.tsx";
 import { CopyButton, Logo } from "../lib/ui.tsx";
 import { type Output, outputsOf } from "../results/outputs.ts";
 import { useTypewriter } from "../call/useTypewriter.ts";
 import { useWorkspace } from "../shell/workspace.ts";
+import { MessageImages } from "./Images.tsx";
 import { Markdown } from "./Markdown.tsx";
+import { imageURLs } from "./sentImages.ts";
 import type { ConversationState, Line, Pending } from "./reducer.ts";
 import type { FlowRunTrace, SessionDetails } from "../lib/agent.ts";
 
 type Props = {
+	/** Whose session this is, for reading its pictures back. */
+	agent?: string;
 	sessionId?: string;
 	state: ConversationState;
 	agentName?: string;
@@ -521,6 +525,8 @@ function TempFooter({ status }: { status: string }) {
 }
 
 function LineView({
+	agent,
+	sessionId,
 	line,
 	hiddenTool,
 	footer = false,
@@ -535,7 +541,7 @@ function LineView({
 	footer?: boolean;
 	tokenCost?: string;
 	onRegenerate?(): void;
-} & Pick<Props, "onOpenOutput" | "resultAction">) {
+} & Pick<Props, "agent" | "sessionId" | "onOpenOutput" | "resultAction">) {
 	const { t } = useI18n();
 	switch (line.role) {
 		case "user":
@@ -543,11 +549,7 @@ function LineView({
 				<div className="line user">
 					<div className="bubble">
 						{line.text}
-						{(line.images ?? 0) > 0 && (
-							<div className="image-count">
-								<ImageIcon size={14} aria-label={t("Images")} /> {line.images}
-							</div>
-						)}
+						<MessageImages agent={agent} sessionId={sessionId} {...(line.requestId === undefined ? {} : { requestId: line.requestId })} {...(line.imageIds === undefined ? {} : { imageIds: line.imageIds })} {...(line.images === undefined ? {} : { count: line.images })} />
 					</div>
 				</div>
 			);
@@ -617,7 +619,7 @@ function LineView({
 	}
 }
 
-export function Transcript({ sessionId = "", state, agentName = "Pi Assistant", details, onOpenOutput, onOpenWorkflow, resultAction, onRegenerate, onRetry, onDiscard, onLoadEarlier, spoken = "", interim = "" }: Props) {
+export function Transcript({ agent, sessionId = "", state, agentName = "Pi Assistant", details, onOpenOutput, onOpenWorkflow, resultAction, onRegenerate, onRetry, onDiscard, onLoadEarlier, spoken = "", interim = "" }: Props) {
 	const { t, language } = useI18n();
 	const { isAdmin } = useWorkspace();
 	const scroller = useRef<HTMLDivElement>(null);
@@ -780,6 +782,8 @@ export function Transcript({ sessionId = "", state, agentName = "Pi Assistant", 
 									/>
 								)}
 								<LineView
+									agent={agent}
+									sessionId={sessionId}
 									line={line}
 									hiddenTool={isHiddenTool}
 									footer={footer}
@@ -793,7 +797,10 @@ export function Transcript({ sessionId = "", state, agentName = "Pi Assistant", 
 					})}
 					{sending.map((item) => (
 						<div key={item.requestId} className="line user sending">
-							<div className="bubble">{item.text}</div>
+							<div className="bubble">
+								{item.text}
+								<MessageImages local={imageURLs(item.input)} />
+							</div>
 							{item.state === "queued" && <p className="queued-note">{t("Queued")}</p>}
 						</div>
 					))}

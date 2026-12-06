@@ -103,6 +103,11 @@ describe("transcript reads", () => {
 		expect(read.lines).toMatchObject([{ role: "user", at: 5 }, { role: "assistant", at: 6, model: "qwen3.5-flash" }]);
 	});
 
+	it("keeps a message's image IDs, for its thumbnails", () => {
+		const read = run([{ type: "transcript", messages: [{ ...user, text: "", images: 2, imageIds: ["a", "b"] }], since: 0 }]);
+		expect(read.lines).toMatchObject([{ role: "user", images: 2, imageIds: ["a", "b"] }]);
+	});
+
 	it("keeps an event that landed after the read began", () => {
 		const state = run([event({ type: "tool.started", callId: "c9", name: "crm" }), { type: "transcript", messages: [user], since: 0 }]);
 		expect(state.lines.map((line) => line.key)).toEqual(["e3", "tc9"]);

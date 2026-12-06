@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import { newTurnId, rpc } from "../lib/api.ts";
+import { rememberSent } from "./sentImages.ts";
 import { type Admission, type PromptInput, type SessionDetails, takeFirstPrompt, type TranscriptMessage } from "../lib/agent.ts";
 import { ApiError } from "../lib/api.ts";
 import { initialState, type Pending, reducer } from "./reducer.ts";
@@ -74,15 +75,11 @@ export function useConversation(agent: string, sessionId: string, archived: bool
 		[agent, sessionId],
 	);
 
-	const compose = (input: PromptInput, text: string, images: number): Pending => ({
-		requestId: crypto.randomUUID(),
-		turnId: newTurnId(),
-		text,
-		images,
-		input,
-		state: "sending",
-		sentAt: Date.now(),
-	});
+	const compose = (input: PromptInput, text: string, images: number): Pending => {
+		const requestId = crypto.randomUUID();
+		rememberSent(requestId, input);
+		return { requestId, turnId: newTurnId(), text, images, input, state: "sending", sentAt: Date.now() };
+	};
 
 	/** Idle starts a run. Running work takes the message at its next boundary. In a call it waits its turn, so it can't cut off speech. */
 	const send = useCallback(

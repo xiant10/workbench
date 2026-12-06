@@ -1,5 +1,6 @@
 import { ApiError, newTurnId, rpc } from "./api.ts";
 import type { Pending } from "../conversation/reducer.ts";
+import { imageURLs, rememberSent } from "../conversation/sentImages.ts";
 
 export type SessionInfo = {
 	sessionId: string;
@@ -21,7 +22,7 @@ export type TurnUsage = { totalTokens?: number };
 
 export type TranscriptMessage =
 	/** `usage` is what the turn this message started spent. */
-	| { id: number; role: "user"; text: string; images?: number; turnId?: string; requestId?: string; at?: number; usage?: TurnUsage }
+	| { id: number; role: "user"; text: string; images?: number; imageIds?: string[]; turnId?: string; requestId?: string; at?: number; usage?: TurnUsage }
 	| { id: number; role: "assistant"; text: string; stopReason: string; error?: string; source?: string; at?: number; model?: string }
 	| { id: number; role: "tool"; callId: string; name: string; isError: boolean }
 	/** What a background task told its parent. Sent as a user message so the model reads it, but nobody said it. */
@@ -222,7 +223,8 @@ export async function startConversation(
 	// The conversation's stream opens only after this, so the agent is told someone will be watching
 	// and acknowledges the message anyway.
 	await rpc(agent, "session.prompt", { input, requestId, turnId, wait: false, progress: true }, sessionId, turnId);
-	if (text !== undefined) firstPrompts.set(sessionId, { requestId, turnId, text, images: 0, input, state: "sending", sentAt: Date.now() });
+	rememberSent(requestId, input);
+	if (text !== undefined) firstPrompts.set(sessionId, { requestId, turnId, text, images: imageURLs(input).length, input, state: "sending", sentAt: Date.now() });
 	return sessionId;
 }
 

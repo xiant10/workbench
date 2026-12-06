@@ -153,6 +153,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
 					</div>
 				)}
 				<Transcript
+					agent={agent}
 					sessionId={sessionId}
 					state={state}
 					agentName={agentName}
@@ -197,6 +198,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
 						mode={mode}
 						inCall={inCall}
 						canAddToRun={supports(session, "steer")}
+						images={supports(session, "images")}
 						placeholder={!state.busy ? t("Ask the assistant") : supports(session, "steer") ? t("Add to this run…") : t("Wait for this run to finish")}
 						autoFocus
 						onSend={(input, text, images) => void send(input, text, images, state.busy).then(refresh)}
