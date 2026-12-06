@@ -3,6 +3,7 @@ import { useI18n } from "../../lib/i18n.tsx";
 import { usePaged } from "../../lib/paged.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
 import * as api from "./api.ts";
+import { indexPill } from "./indexStatus.ts";
 import { processingLabel } from "./labels.ts";
 
 /** Bases and sets every Knowledge screen names documents by, a page at a time. */
@@ -38,6 +39,13 @@ export function StatusPill({ doc, admin }: { doc: api.Doc; admin: boolean }) {
 	if (pending && doc.processing === "failed") return <span className="pill kn-failed">{t("Failed")}</span>;
 	if (doc.published_version === 0) return <span className="pill kn-draft">{t("Draft")}</span>;
 	return <span className="pill kn-live">{t("Published v{version}", { version: doc.published_version })}</span>;
+}
+
+/** For admins, a second pill when the document's AI search terms or semantic index wait or failed. */
+export function IndexPill({ doc }: { doc: api.Doc }) {
+	const { t } = useI18n();
+	const p = indexPill(doc);
+	return p ? <span className={`pill ${p.kind}`}>{t(p.label)}</span> : null;
 }
 
 /** Marks each case-insensitive match of term, as text: excerpts are never HTML. */

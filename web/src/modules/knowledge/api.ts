@@ -12,7 +12,21 @@ export type Doc = {
 	latest_version: number;
 	processing: string;
 	updated_at: string;
+	/** For admins: how the searched version stands in each part of the index. */
+	index?: DocIndex;
 };
+/** One part of the index for one version: off where the deployment or tenant doesn't use it. */
+export type IndexPart = { state: "ready" | "waiting" | "failed" | "partial" | "off"; code?: string };
+export type DocIndex = { version: number; words: IndexPart; enrichment: IndexPart; vectors: IndexPart };
+export type Failure = { code: string; count: number };
+export type Counts = { ready: number; waiting: number; failed: number };
+export type IndexStatus = {
+	versions: number;
+	words: { ready: number; waiting: number };
+	enrichment: { available: boolean; enabled: boolean; model?: string; passages: Counts; partial_versions: number; failures: Failure[] };
+	vectors?: { generation: "serving" | "building" | ""; versions: Counts; failures: Failure[] };
+};
+export type Settings = { enrichment: boolean; enrichment_available: boolean; enrichment_model?: string };
 export type Version = {
 	version: number;
 	filename: string;
@@ -61,6 +75,10 @@ export const upload = (data: FormData, key: string, id?: string) =>
 		headers: { "Idempotency-Key": key },
 		body: data,
 	});
+export const indexStatus = () => request<IndexStatus>(`${root}/admin/index-status`);
+export const settings = () => request<Settings>(`${root}/admin/settings`);
+export const setEnrichment = (enrichment: boolean) =>
+	request<Settings>(`${root}/admin/settings`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enrichment }) });
 export const search = (query: string, base_id: string, collection: string = "") =>
 	postJSON<{ results: Hit[]; retrieval_mode: RetrievalMode }>(`${root}/search`, { query, base_id, ...(collection ? { collection_ids: [collection] } : {}) });
 export function message(e: unknown) {

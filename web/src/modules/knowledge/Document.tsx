@@ -8,6 +8,7 @@ import { LoadMore } from "../../lib/paged.tsx";
 import { Skeleton, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
 import * as api from "./api.ts";
+import { DocIndexLine } from "./IndexStatus.tsx";
 import { ingestionErrorLabel, processingLabel } from "./labels.ts";
 import { Problem, StatusPill, useLibrary } from "./shared.tsx";
 import { AskAgent } from "./AskAgent.tsx";
@@ -139,6 +140,7 @@ export function Document({ id, admin, back }: { id: string; admin: boolean; back
 									</span>
 								))}
 							</div>
+							{admin && doc.state !== "deleted" && <DocIndexLine index={doc.index} />}
 						</div>
 						{!admin && doc.state !== "deleted" && (
 							<div className="kn-actions">

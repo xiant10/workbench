@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity as ActivityIcon, BookOpen, Bot, ChevronDown, Database, FileText, FolderOpen, Layers, Library as LibraryIcon, Pencil, Plus, Search, Trash2, Upload, X } from "lucide-react";
+import { Activity as ActivityIcon, BookOpen, Bot, ChevronDown, Database, FileText, FolderOpen, Gauge, Layers, Library as LibraryIcon, Pencil, Plus, Search, Trash2, Upload, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { request } from "../../lib/api.ts";
@@ -13,13 +13,14 @@ import { AgentAccess } from "./AgentAccess.tsx";
 import { AskAgent } from "./AskAgent.tsx";
 import { AddToSet, SetDialog } from "./DocumentSets.tsx";
 import { activityLabel } from "./labels.ts";
-import { Highlight, Problem, StatusPill, useLibrary } from "./shared.tsx";
+import { Highlight, IndexPill, Problem, StatusPill, useLibrary } from "./shared.tsx";
+import { IndexStatusView } from "./IndexStatus.tsx";
 import { UploadDialog } from "./Upload.tsx";
 import "./knowledge.css";
 
 const BASES_SHOWN = 5;
 
-type View = { kind: "all" } | { kind: "set"; id: string } | { kind: "base"; id: string } | { kind: "trash" } | { kind: "activity" } | { kind: "agents" };
+type View = { kind: "all" } | { kind: "set"; id: string } | { kind: "base"; id: string } | { kind: "trash" } | { kind: "activity" } | { kind: "agents" } | { kind: "index" };
 
 export function KnowledgeAdmin() {
 	const { tenant } = useWorkspace();
@@ -148,6 +149,7 @@ function Library({ admin }: { admin: boolean }) {
 						</div>
 						<ul>
 							{navItem("agents", t("Agent access"), Bot, { kind: "agents" })}
+							{navItem("index", t("Search index"), Gauge, { kind: "index" })}
 							{navItem("trash", t("Trash"), Trash2, { kind: "trash" })}
 							{navItem("activity", t("Activity"), ActivityIcon, { kind: "activity" })}
 						</ul>
@@ -160,6 +162,8 @@ function Library({ admin }: { admin: boolean }) {
 					<Activity />
 				) : view.kind === "agents" ? (
 					<AgentAccess />
+				) : view.kind === "index" ? (
+					<IndexStatusView />
 				) : (
 					<Documents
 						key={JSON.stringify(view)}
@@ -462,6 +466,7 @@ function Documents({ admin, view, set, setMissing, sets, baseName, open, upload,
 										</button>
 										<div className="row-actions">
 											<StatusPill doc={d} admin={admin} />
+											{admin && <IndexPill doc={d} />}
 											<span className="due">{dateTime(d.updated_at)}</span>
 										</div>
 									</li>

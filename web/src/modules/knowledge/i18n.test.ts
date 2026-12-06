@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 import { ZH } from "../../lib/zh.ts";
 import { ApiError } from "../../lib/api.ts";
 import { message } from "./api.ts";
-import { activityLabel, ingestionErrorLabel, processingLabel } from "./labels.ts";
+import { activityLabel, indexFailureLabel, indexStateLabel, ingestionErrorLabel, processingLabel } from "./labels.ts";
 
-const paths = ["Knowledge.tsx", "DocumentSets.tsx", "Document.tsx", "Upload.tsx", "shared.tsx", "AskAgent.tsx", "AgentAccess.tsx"];
+const paths = ["Knowledge.tsx", "DocumentSets.tsx", "Document.tsx", "Upload.tsx", "shared.tsx", "AskAgent.tsx", "AgentAccess.tsx", "IndexStatus.tsx"];
 const prose = (text: string) => /[a-z]/i.test(text) && !/^(?:v|· v)$/.test(text.trim());
 
 describe("Knowledge localization", () => {
@@ -84,8 +84,18 @@ describe("Knowledge localization", () => {
 				"collection_deleted",
 				"agent_access_saved",
 				"agent_access_cleared",
+				"enrichment_on",
+				"enrichment_off",
 				"unknown",
 			].map((code) => activityLabel(`knowledge.${code}`)),
+			...["ready", "waiting", "failed", "partial", "off", "unknown"].map(indexStateLabel),
+			...["enrichment_quota", "enrichment_bad_answer", "enrichment_no_model", "enrichment_unreachable", "embedding_profile_mismatch", "too_large_to_index", "embedding_quota", "unknown"].map(
+				indexFailureLabel,
+			),
+			"AI search terms failed",
+			"AI search terms waiting",
+			"Semantic index failed",
+			"Semantic index waiting",
 		];
 		expect(keys.filter((key) => !ZH[key])).toEqual([]);
 	});

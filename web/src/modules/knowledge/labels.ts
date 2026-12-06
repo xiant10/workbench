@@ -34,7 +34,23 @@ const LABELS: Record<string, string> = {
 	"knowledge.collection_deleted": "Document set deleted",
 	"knowledge.agent_access_saved": "Agent access limited",
 	"knowledge.agent_access_cleared": "Agent access opened to every set",
+	"knowledge.enrichment_on": "AI search terms turned on",
+	"knowledge.enrichment_off": "AI search terms turned off",
+	index_ready: "Ready",
+	index_waiting: "Waiting",
+	index_failed: "Failed",
+	index_partial: "Partly done",
+	index_off: "Off",
+	failure_enrichment_quota: "The model quota is used up. It tries again in an hour.",
+	failure_enrichment_bad_answer: "The model's answer couldn't be read. It tries again.",
+	failure_enrichment_no_model: "The model isn't available for this organization. It tries again in an hour.",
+	failure_enrichment_unreachable: "The model service couldn't be reached. It tries again.",
+	failure_embedding_profile_mismatch: "The embedding model changed. Found by its words instead.",
+	failure_too_large_to_index: "Too large for semantic search. Found by its words instead.",
+	failure_embedding_quota: "The embedding quota is used up. It tries again in an hour.",
 };
 export const processingLabel = (code: string) => LABELS[`status_${code}`] ?? "Unknown processing status";
 export const ingestionErrorLabel = (code: string) => (code === "" ? "" : (LABELS[`error_${code}`] ?? "Processing failed. Retry or upload a corrected file."));
 export const activityLabel = (code: string) => LABELS[code] ?? "Knowledge activity";
+export const indexStateLabel = (state: string) => LABELS[`index_${state}`] ?? "Waiting";
+export const indexFailureLabel = (code: string) => LABELS[`failure_${code}`] ?? "Something went wrong. It tries again.";
