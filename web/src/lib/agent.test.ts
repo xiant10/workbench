@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { listAgents, supports } from "./agent.ts";
+import { EMPTY_KEPT_MS, inHistory, listAgents, type SessionInfo, sessionTitle, supports, titleOf } from "./agent.ts";
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -49,5 +49,31 @@ describe("listAgents", () => {
 	it("treats an empty default as none, for a tenant with nothing allowed", async () => {
 		answering({ assistant: { agents: [], defaultAgent: "" } });
 		expect(await listAgents(["assistant"])).toEqual({ agents: [] });
+	});
+});
+
+describe("conversation titles and the history", () => {
+	const session = (change: Partial<SessionInfo> = {}): SessionInfo => ({ sessionId: "ti.r0.1", profile: "chat", createdAt: 0, lastActiveAt: 0, busy: false, ...change });
+	it("titles from the first non-blank line, cut to 60 characters", () => {
+		expect(titleOf("\n  How many tasks?  \nPer status")).toBe("How many tasks?");
+		expect(titleOf("   ")).toBe("");
+		const cut = titleOf("x".repeat(80));
+		expect([...cut]).toHaveLength(60);
+		expect(cut.endsWith("…")).toBe(true);
+		expect([...titleOf("汉".repeat(70))]).toHaveLength(60);
+	});
+	it("reads a blank title as none", () => {
+		expect(sessionTitle(session({ metadata: { title: "  " } }))).toBeUndefined();
+		expect(sessionTitle(session())).toBeUndefined();
+		expect(sessionTitle(session({ metadata: { title: " Refund limit " } }))).toBe("Refund limit");
+	});
+	it("leaves out a conversation nothing was sent to, unless it's open, busy or new", () => {
+		const now = 1_000_000_000;
+		const old = session({ empty: true, createdAt: now - EMPTY_KEPT_MS - 1 });
+		expect(inHistory(old, undefined, now)).toBe(false);
+		expect(inHistory(old, "ti.r0.1", now)).toBe(true);
+		expect(inHistory({ ...old, busy: true }, undefined, now)).toBe(true);
+		expect(inHistory(session({ empty: true, createdAt: now - 60_000 }), undefined, now)).toBe(true);
+		expect(inHistory(session({ createdAt: 0 }), undefined, now)).toBe(true);
 	});
 });

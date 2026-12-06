@@ -16,7 +16,26 @@ export type SessionInfo = {
 	capabilities?: string[];
 	/** `skillDraft` marks a skill editor's private test conversation. */
 	metadata?: { title?: string; pinned?: boolean; ref?: string; workItemId?: string; skillDraft?: string };
+	/** Nothing has been sent to it yet, as the agent contract says. Older harnesses don't say. */
+	empty?: boolean;
 };
+
+/** A conversation's title, when it has one a person can read: a blank one is none. */
+export function sessionTitle(session: SessionInfo | undefined): string | undefined {
+	const title = session?.metadata?.title?.trim();
+	return title === undefined || title === "" ? undefined : title;
+}
+
+/** How long a conversation nothing was sent to stays in the history: long enough for a call to start talking. */
+export const EMPTY_KEPT_MS = 10 * 60 * 1000;
+
+/**
+ * Whether the history lists a conversation: not one nothing was ever sent to, unless it's the one open now or was
+ * created in the last `EMPTY_KEPT_MS`.
+ */
+export function inHistory(session: SessionInfo, open: string | undefined, now = Date.now()): boolean {
+	return session.empty !== true || session.sessionId === open || session.busy || now - session.createdAt < EMPTY_KEPT_MS;
+}
 
 export type TurnUsage = { totalTokens?: number };
 
@@ -197,10 +216,14 @@ export type Admission = { turnId: string; submissionId?: number; placement?: "qu
 
 const TITLE_CHARS = 60;
 
-/** The first line of the first message, until a plugin writes something better. */
+/**
+ * The first non-blank line of the first message, trimmed, cut to 60 characters with "…", as an agent titles a
+ * conversation itself (the agent contract's Titles). Empty for a message with no text.
+ */
 export function titleOf(text: string): string {
-	const line = text.trim().split("\n")[0] ?? "";
-	return line.length > TITLE_CHARS ? `${line.slice(0, TITLE_CHARS - 1)}…` : line;
+	const line = text.split("\n").map((each) => each.trim()).find((each) => each !== "") ?? "";
+	const chars = [...line];
+	return chars.length > TITLE_CHARS ? `${chars.slice(0, TITLE_CHARS - 1).join("")}…` : line;
 }
 
 /** A conversation with nothing said yet, as one that starts with a call is. */

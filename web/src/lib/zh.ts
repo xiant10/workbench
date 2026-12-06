@@ -165,6 +165,9 @@ export const ZH: Record<string, string> = {
 	// Product and navigation
 	Workbench: "工作台",
 	"New conversation": "新对话",
+	"Picture": "图片",
+	"Nothing has been said here yet.": "这里还没有任何内容。",
+	"Delete this conversation": "删除此对话",
 	Search: "搜索",
 	"Search conversations": "搜索对话",
 	"Search and jump anywhere": "搜索并快速跳转",

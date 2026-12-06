@@ -479,6 +479,8 @@ Each open conversation holds one `GET /agent` stream, and its reducer is the onl
 
 The run continues on the server through all of this, so a closed tab costs nothing. The sidebar polls `session.get` about every 10 seconds for conversations known to be running, instead of holding a stream for each.
 
+**History titles and empty conversations.** A conversation's title is `metadata.title`. Workbench sets it from the first line of the first message (`titleOf`), or "Picture" (图片) for a start with only pictures, and the agent sets the same from the first message when a client gave none (the agent contract's Titles). A blank title reads "New conversation". A conversation the agent lists as `empty` (nothing was ever sent) stays out of the sidebar, search and Home, unless it's the one open or was created in the last 10 minutes, as a call that hasn't been spoken into is (`inHistory`). Opened by a link, an empty conversation says "Nothing has been said here yet" and offers Delete. An untitled conversation with messages, as one from before agents titled them, is titled from the person's first message the first time it's opened.
+
 Session IDs are `<pool>.<replica>.<n>`. Through `ai-gateway-agent`, the gateway routes on the ID and the proxy only adds the token. With `AGENT_URLS` naming harnesses directly, the proxy routes on everything before the last dot itself.
 
 ### Temporary agent progress

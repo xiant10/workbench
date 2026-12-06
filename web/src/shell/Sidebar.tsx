@@ -1,9 +1,9 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, ChevronRight, Home as HomeIcon, LogOut, MoreHorizontal, Pencil, Pin, PinOff, Plus, Settings as SettingsIcon, Trash2, UsersRound } from "lucide-react";
 import { useState } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { postJSON, rpc } from "../lib/api.ts";
-import type { SessionInfo } from "../lib/agent.ts";
+import { inHistory, type SessionInfo, sessionTitle } from "../lib/agent.ts";
 import { signOut } from "../kit/session.ts";
 import { useI18n } from "../lib/i18n.tsx";
 import { SearchButton } from "../kit/command.tsx";
@@ -92,7 +92,7 @@ function Row({ session, onDone }: { session: SessionInfo; onDone(): void }) {
 	const navigate = useNavigate();
 	const refresh = useRefreshSessions();
 	const [renaming, setRenaming] = useState(false);
-	const title = session.metadata?.title ?? t("New conversation");
+	const title = sessionTitle(session) ?? t("New conversation");
 	const [name, setName] = useState(title);
 	const update = (change: Record<string, unknown>) =>
 		rpc(agent, "session.update", change, session.sessionId).then(refresh, (error: Error) => toast(describe(error)));
@@ -206,7 +206,9 @@ export function Sidebar({ open, onClose, onCollapse, onSearch }: Props) {
 	const archived = useSessions(true);
 	const nav = useModuleNav();
 
-	const all = sessions.data ?? [];
+	// A conversation nobody sent anything to stays out, unless it's open or new, as a call that hasn't been spoken into is.
+	const opened = /\/c\/([^/]+)/.exec(useLocation().pathname)?.[1];
+	const all = (sessions.data ?? []).filter((session) => inHistory(session, opened === undefined ? undefined : decodeURIComponent(opened)));
 	const pinned = all.filter((session) => session.metadata?.pinned === true);
 	const elsewhere = useAppConversations();
 	const recent = byAge([...all.filter((session) => session.metadata?.pinned !== true).map((session) => ({ kind: "session" as const, session, at: session.lastActiveAt })), ...elsewhere]);

@@ -4,6 +4,7 @@ import { AudioLines, Home as HomeIcon, MessageSquare, MessageSquarePlus, Setting
 import { useNavigate } from "react-router-dom";
 import { Palette as KitPalette, type PaletteEntry } from "../kit/command.tsx";
 import { MicrophoneRefused, useCalls } from "../call/CallProvider.tsx";
+import { inHistory, sessionTitle } from "../lib/agent.ts";
 import { useI18n } from "../lib/i18n.tsx";
 import { useFeedback } from "../lib/ui.tsx";
 import { appHref, navQuery } from "../modules/fromManifest.tsx";
@@ -56,8 +57,9 @@ export function Palette({ onClose }: { onClose(): void }) {
 			{ key: "settings", label: t("Workbench settings"), icon: SettingsIcon, run: go("settings") },
 		];
 		const conversations: PaletteEntry[] = [...(sessions.data ?? [])]
+			.filter((session) => inHistory(session, undefined))
 			.sort((a, b) => b.lastActiveAt - a.lastActiveAt)
-			.map((session) => ({ key: session.sessionId, label: session.metadata?.title ?? t("New conversation"), icon: MessageSquare, hint: ago(session.lastActiveAt), run: go(`c/${session.sessionId}`) }));
+			.map((session) => ({ key: session.sessionId, label: sessionTitle(session) ?? t("New conversation"), icon: MessageSquare, hint: ago(session.lastActiveAt), run: go(`c/${session.sessionId}`) }));
 		const elsewhere: PaletteEntry[] = apps.flatMap(({ module, entry }, index) =>
 			(sections[index]?.data ?? []).map((section) => ({
 				key: `${module.id}:${section.key}`,

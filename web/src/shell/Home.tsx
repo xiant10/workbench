@@ -6,7 +6,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { MicrophoneRefused, useCalls } from "../call/CallProvider.tsx";
 import { Composer } from "../conversation/Composer.tsx";
 import { rpc } from "../lib/api.ts";
-import { type SessionInfo, startConversation, titleOf } from "../lib/agent.ts";
+import { inHistory, type SessionInfo, sessionTitle, startConversation, titleOf } from "../lib/agent.ts";
 import { useI18n } from "../lib/i18n.tsx";
 import { load } from "../lib/storage.ts";
 import { useModules, useResultAction } from "../modules/index.tsx";
@@ -53,7 +53,9 @@ export function Home() {
 	const [taskFrom, setTaskFrom] = useState<string>();
 	const [suggestion, setSuggestion] = useState<{ text: string; id: number }>();
 	const start = useMutation({
-		mutationFn: ({ input, text }: { input: Parameters<typeof startConversation>[2]; text: string }) => startConversation(agent, profile, input, titleOf(text), {}, text),
+		mutationFn: ({ input, text, images }: { input: Parameters<typeof startConversation>[2]; text: string; images: number }) =>
+			// Pictures with no text are titled "Picture": an agent leaves those untitled, having no language to name them in.
+			startConversation(agent, profile, input, text.trim() === "" ? (images > 0 ? t("Picture") : t("New conversation")) : titleOf(text), {}, text),
 		onSuccess: (sessionId) => {
 			refresh();
 			navigate(path(`c/${sessionId}`));
@@ -71,7 +73,7 @@ export function Home() {
 	const firstRun = sessions.isSuccess && sessions.data?.length === 0;
 	const finishedIds = new Set(done.map((session) => session.sessionId));
 	// What finished comes first: it's what a person hasn't seen yet.
-	const recent = [...(sessions.data ?? [])].sort((a, b) => Number(finishedIds.has(b.sessionId)) - Number(finishedIds.has(a.sessionId)) || b.lastActiveAt - a.lastActiveAt).slice(0, RECENT);
+	const recent = [...(sessions.data ?? [])].filter((session) => inHistory(session, undefined)).sort((a, b) => Number(finishedIds.has(b.sessionId)) - Number(finishedIds.has(a.sessionId)) || b.lastActiveAt - a.lastActiveAt).slice(0, RECENT);
 	const firstName = displayName(me).split(/[\s@]/)[0] ?? "";
 	const applyStarter = (text: string) => setSuggestion((previous) => ({ text, id: (previous?.id ?? 0) + 1 }));
 
@@ -93,7 +95,7 @@ export function Home() {
 				mode={signedOut ? "signed-out" : "idle"}
 				placeholder={t("Ask the assistant")}
 				autoFocus
-				onSend={async (input, text) => { await start.mutateAsync({ input, text: text || t("New conversation") }); }}
+				onSend={async (input, text, images) => { await start.mutateAsync({ input, text, images }); }}
 				{...(config.voice ? { onVoice: () => talk.mutate(), voiceLabel: t("Start a voice conversation"), voiceStarting: talk.isPending } : {})}
 				onSignIn={() => signIn(undefined, "ended")}
 			/>
@@ -142,7 +144,7 @@ export function Home() {
 										{isFinished ? <PartyPopper size={16} aria-hidden="true" /> : <MessageSquare size={16} aria-hidden="true" />}
 									</span>
 									<div className="row-main">
-										<Link to={path(`c/${session.sessionId}`)}>{session.metadata?.title ?? t("New conversation")}</Link>
+										<Link to={path(`c/${session.sessionId}`)}>{sessionTitle(session) ?? t("New conversation")}</Link>
 										<span className="quiet">{isFinished ? t("Finished {when}", { when: ago(session.lastActiveAt) }) : ago(session.lastActiveAt)}</span>
 									</div>
 									{isFinished && resultAction !== undefined && (

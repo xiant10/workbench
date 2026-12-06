@@ -1,0 +1,15 @@
+/* A conversation nothing was ever sent to: a quiet line above the composer, so the page doesn't look broken. */
+.conversation-empty {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	flex-wrap: wrap;
+	margin: auto auto 0.75rem;
+	padding: 0.6rem 0.9rem;
+	max-width: min(36rem, calc(100% - 2rem));
+	color: var(--muted);
+	border: 1px dashed var(--line);
+	border-radius: 10px;
+	font-size: 0.92rem;
+}
+.conversation-empty span { flex: 1; min-width: 12rem; }

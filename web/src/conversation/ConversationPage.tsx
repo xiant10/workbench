@@ -1,16 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
-import { Archive, CircleAlert, GitBranch, MessageSquareOff, PanelRight } from "lucide-react";
+import { Archive, CircleAlert, GitBranch, MessageSquareDashed, MessageSquareOff, PanelRight, Trash2 } from "lucide-react";
 import { signIn } from "../kit/session.ts";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { CallBar } from "../call/CallBar.tsx";
 import { live, useCallOn } from "../call/CallProvider.tsx";
-import { type PromptInput, type SessionInfo, supports } from "../lib/agent.ts";
+import { type PromptInput, type SessionInfo, sessionTitle, supports, titleOf } from "../lib/agent.ts";
 import { rpc } from "../lib/api.ts";
 import { RESULTS_BREAKPOINT, useMedia } from "../lib/layout.ts";
 import { useI18n } from "../lib/i18n.tsx";
 import { save } from "../lib/storage.ts";
-import { Empty } from "../lib/ui.tsx";
+import { Empty, useFeedback } from "../lib/ui.tsx";
 import { useModules, useResultAction } from "../modules/index.tsx";
 import { type Output, outputsOf } from "../results/outputs.ts";
 import { ResultsPanel, type ResultsTab } from "../results/ResultsPanel.tsx";
@@ -20,6 +20,7 @@ import { Composer } from "./Composer.tsx";
 import { composerMode } from "./reducer.ts";
 import { Transcript } from "./Transcript.tsx";
 import { useConversation } from "./useConversation.ts";
+import "./conversation.css";
 
 const CLOCK_MS = 5000;
 /** Wide enough for all three panes at once. Below this, results open only when asked for. */
@@ -32,7 +33,7 @@ export function ConversationPage() {
 }
 
 function Conversation({ sessionId }: { sessionId: string }) {
-	const { t } = useI18n();
+	const { t, describe } = useI18n();
 	const { agent, agents, config, signedOut, path, tenant } = useWorkspace();
 	const agentEntry = agents.find((a) => a.name === agent);
 	const agentName = agentEntry?.title || (agent === "assistant" || !agent ? "Pi Assistant" : agent);
@@ -87,7 +88,32 @@ function Conversation({ sessionId }: { sessionId: string }) {
 	const outputs = useMemo(() => state.lines.flatMap((line) => (line.role === "assistant" ? outputsOf(line.key, line.text) : [])), [state.lines]);
 	const mode = signedOut ? "signed-out" : composerMode(state, now);
 	const stalled = state.pending.find((item) => item.state === "sending");
-	const title = session?.metadata?.title ?? t("New conversation");
+	const title = sessionTitle(session) ?? t("New conversation");
+	const navigate = useNavigate();
+	const { confirm, toast } = useFeedback();
+	// An untitled conversation, as another client may leave one, is named from the person's first message once it's read.
+	const named = useRef(false);
+	const firstAsked = state.earlier === undefined ? state.lines.find((line) => line.role === "user") : undefined;
+	useEffect(() => {
+		if (named.current || session === undefined || archived || sessionTitle(session) !== undefined || firstAsked === undefined || firstAsked.role !== "user") return;
+		const text = firstAsked.text.trim() === "" ? (firstAsked.images ?? 0) > 0 ? t("Picture") : "" : titleOf(firstAsked.text);
+		if (text === "") return;
+		named.current = true;
+		void rpc(agent, "session.update", { title: text }, sessionId).then(refresh, () => undefined);
+	}, [session, archived, firstAsked, agent, sessionId, refresh, t]);
+	// Nothing was ever sent here: say so, so an empty page doesn't look broken, and offer to delete it.
+	const nothingYet = session?.empty === true && state.lines.length === 0 && state.pending.length === 0 && !inCall;
+	const deleteEmpty = async () => {
+		const yes = await confirm({ title: t("Delete this conversation?"), body: t("It can't be opened again."), action: t("Delete"), danger: true });
+		if (!yes) return;
+		await rpc(agent, "session.close", {}, sessionId).then(
+			() => {
+				refresh();
+				navigate(path());
+			},
+			(error: Error) => toast(describe(error)),
+		);
+	};
 	const activeFlow = state.flow ?? info.data?.flow;
 	const resultCount = outputs.length + state.tasks.length;
 	// An empty pane only takes room from the reply, so it waits until there's something in it.
@@ -180,6 +206,16 @@ function Conversation({ sessionId }: { sessionId: string }) {
 					onDiscard={discard}
 					onLoadEarlier={() => void loadEarlier()}
 				/>
+				{nothingYet && (
+					<div className="conversation-empty" role="status">
+						<MessageSquareDashed size={18} aria-hidden="true" />
+						<span>{t("Nothing has been said here yet.")}</span>
+						<button type="button" className="ghost small" onClick={() => void deleteEmpty()}>
+							<Trash2 size={13} aria-hidden="true" />
+							{t("Delete this conversation")}
+						</button>
+					</div>
+				)}
 				{archived ? (
 					<div className="banner">
 						<Archive size={15} aria-hidden="true" />
