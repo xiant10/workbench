@@ -1921,7 +1921,7 @@ export const ZH: Record<string, string> = {
 	"{name} is carrying on": "{name}继续处理",
 	"Reconnect it": "重新连接",
 	"It has used today's runs, so a resume waits until tomorrow. Nudge it then, or move the task on yourself.": "它今天的运行次数已用完，明天才能继续。届时再提醒它，或自己把任务往下推进。",
-	"You stopped {name} on {title}": "你停止了{name}：{title}",
+	"You stopped {name} on {title}": "您停止了{name}：{title}",
 	"{name}'s run failed on {title}": "{name}运行失败：{title}",
 	"{name}'s run was skipped on {title}": "{name}运行被跳过：{title}",
 	"An agent teammate's run was stopped": "智能体同事的运行被停止",
