@@ -11,7 +11,7 @@ const POLL_MS = 30_000;
  * The shape every module's `GET /v1/notifications` answers with. `to`, from a module with its own app, is the page it
  * leads to under the app's `/t/<tenant>/`.
  */
-export type Notification = { id: string; read_at: string | null; target?: string; to?: string; title?: string; event: { kind: string } };
+export type Notification = { id: string; read_at: string | null; target?: string; to?: string; title?: string; event: { kind: string; detail?: Record<string, unknown> } };
 
 /** The page for the record a notification's target names, `<module>:<type>:<id>`, if a module has one. */
 export function recordPage(modules: WorkbenchModule[], target: string | undefined): string | undefined {
@@ -49,7 +49,7 @@ export function notificationsQuery(module: WorkbenchModule, tenant: string, t: (
 			for (const notification of page.notifications) {
 				if (notification.read_at === null) items.set(notification.id, notification);
 				else items.delete(notification.id);
-				if (notification.read_at === null && mayNotify()) new window.Notification(t("Workbench"), { body: t(module.eventLabel(notification.event.kind)), tag: notification.id });
+				if (notification.read_at === null && mayNotify()) new window.Notification(t("Workbench"), { body: t(module.eventLabel(notification.event.kind, notification.event.detail)), tag: notification.id });
 			}
 			if (page.notifications.length > 0) module.onNotifications?.(client);
 			return [...items.values()];

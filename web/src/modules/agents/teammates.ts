@@ -92,9 +92,10 @@ export type Firing = {
 
 /**
  * The events that fire an intake automation, as t10-collab posts them. work.asked is a question to the teammate, and
- * work.answered the answer to one it asked, which wakes it in the item's conversation.
+ * work.answered the answer to one it asked, which wakes it in the item's conversation. work.resumed is a person's
+ * Resume on an item it holds, after its run there ended without moving it.
  */
-export const INTAKE_EVENTS = ["work.offered", "work.assigned", "work.accepted", "work.declined", "work.commented", "work_group.item_added", "work.asked", "work.answered"];
+export const INTAKE_EVENTS = ["work.offered", "work.assigned", "work.accepted", "work.declined", "work.commented", "work_group.item_added", "work.asked", "work.answered", "work.resumed"];
 /**
  * An external teammate's: each run is a coding agent's, in time and model cost, so it works on what's sent to it. It
  * isn't woken because someone accepted what it sent them, or because an item was added to a work group it's on, which
@@ -114,18 +115,19 @@ export const INTAKE_INSTRUCTION = [
 	"- Your work off a workflow: do it, comment what you did, and send it back or onward with work_send when you're done.",
 	"- When you need a colleague's answer to go on, ask with work_ask and stop: you're woken with the answer, which the brief then holds. A question to you is in the brief: answer it with work_answer.",
 	"- A comment: answer it with work_comment if it's for you.",
+	"- Resumed: a colleague asked you to carry on with an item you hold, where your last run stopped. Read work_brief and carry on from there.",
 	"End every run on your own work with one of these: work_advance, work_ask or work_send. A run that ends without one leaves the item with nobody working on it.",
 	"If you can't finish, send the item to your manager with work_send and a note saying why.",
 ].join("\n");
 
 /**
- * What an intake automation made before questions lacks, so the teammate's page offers to bring it up to date: events
- * to add, and the instruction.
+ * What an intake automation made before questions, or before Resume, lacks, so the teammate's page offers to bring it
+ * up to date: events to add, and the instruction.
  */
 export function intakeOutdated(a: IntakeAutomation, external: boolean): { events: string[]; instruction: boolean } {
 	const want = external ? EXTERNAL_INTAKE_EVENTS : INTAKE_EVENTS;
-	const missing = ["work.asked", "work.answered"].filter((kind) => want.includes(kind) && !a.event_kinds.includes(kind));
-	return { events: missing, instruction: !a.instruction.includes("work_brief") };
+	const missing = ["work.asked", "work.answered", "work.resumed"].filter((kind) => want.includes(kind) && !a.event_kinds.includes(kind));
+	return { events: missing, instruction: !a.instruction.includes("work_brief") || !a.instruction.includes("- Resumed:") };
 }
 
 /** Whether intakeOutdated found anything to change. */

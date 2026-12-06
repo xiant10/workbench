@@ -28,7 +28,7 @@ export function WorkbenchBell() {
 		(results[index]?.data ?? []).map((notification) => ({
 			id: `${module.id}:${notification.id}`,
 			// A title is the reader's own name for what it's about, such as an automation's, and isn't translated.
-			label: notification.title ? `${t(module.eventLabel(notification.event.kind))}: ${notification.title}` : t(module.eventLabel(notification.event.kind)),
+			label: notification.title ? `${t(module.eventLabel(notification.event.kind, notification.event.detail))}: ${notification.title}` : t(module.eventLabel(notification.event.kind, notification.event.detail)),
 			app: t(entry.label),
 			icon: entry.icon,
 			href: entry.href === undefined ? path(recordPage(modules, notification.target) ?? entry.to) : appHref(entry.href, tenant, notification.to ?? ""),

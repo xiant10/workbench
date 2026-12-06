@@ -1,13 +1,13 @@
 import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CirclePause, CircleStop, Hourglass, LoaderCircle, MessageCircleQuestion, Send, Unplug } from "lucide-react";
+import { AlertTriangle, CirclePause, CircleStop, Hourglass, LoaderCircle, MessageCircleQuestion, Play, Send, Unplug } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useI18n } from "../../lib/i18n.tsx";
 import { useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
 import { recordRuns, stopFiring } from "../automations/api.ts";
-import { addComment, getItem, type Item, workItemRef } from "./api.ts";
-import { type AgentWork, agentOn, agentWork, needsPerson } from "./agentState.ts";
+import { addComment, getItem, type Item, resumeAgent, workItemRef } from "./api.ts";
+import { type AgentWork, agentOn, agentWork, needsPerson, resumeOffer } from "./agentState.ts";
 import { useNoRunner, useTeammates } from "./runners.tsx";
 import { usePeople } from "./usePeople.ts";
 
@@ -41,10 +41,28 @@ export function useAgentWork(items: Item[], { runs: withRuns = false }: { runs?:
 
 const icons = { working: LoaderCircle, queued: Hourglass, asking: MessageCircleQuestion, paused: CirclePause, no_runner: Unplug, failed: AlertTriangle, skipped: AlertTriangle, halted: CircleStop, stopped: AlertTriangle };
 
+/** t10-automations' reason code for a failed or skipped run, in words. */
+export function useReasonText() {
+	const { t } = useI18n();
+	return (reason: string) =>
+		({
+			consent_ended: t("its permission to run has ended"),
+			grant_refused: t("it wasn't allowed to run"),
+			not_teammate: t("it isn't a teammate any more"),
+			daily_limit: t("it has used today's runs"),
+			hop_limit: t("agents passed it on too often without a person"),
+			no_runner: t("no runner took it"),
+			time_limit: t("it ran too long"),
+			missed: t("it was missed while the service was down"),
+			no_answer: t("it ended without an answer"),
+		})[reason] ?? t("something went wrong");
+}
+
 /** The state in a sentence. */
 export function useAgentWorkText() {
 	const { t } = useI18n();
 	const { name } = usePeople();
+	const why = useReasonText();
 	return (work: AgentWork) => {
 		const who = name(work.agent);
 		switch (work.kind) {
@@ -59,9 +77,9 @@ export function useAgentWorkText() {
 			case "no_runner":
 				return t("{name} has no runner connected, so it waits", { name: who });
 			case "failed":
-				return t("{name}'s run failed", { name: who });
+				return work.reason === undefined ? t("{name}'s run failed", { name: who }) : t("{name}'s run failed: {reason}", { name: who, reason: why(work.reason) });
 			case "skipped":
-				return t("{name}'s run was skipped", { name: who });
+				return work.reason === undefined ? t("{name}'s run was skipped", { name: who }) : t("{name}'s run was skipped: {reason}", { name: who, reason: why(work.reason) });
 			case "halted":
 				return work.by === undefined ? t("{name}'s run was stopped", { name: who }) : t("{by} stopped {name}'s run", { by: name(work.by), name: who });
 			case "stopped":
@@ -120,6 +138,17 @@ export function AgentWorkRow({ work, item }: { work: AgentWork; item: Item }) {
 		},
 		onError: (error: Error) => toast(describe(error)),
 	});
+	const resume = useMutation({
+		mutationFn: () => resumeAgent(item.id, work.agent),
+		onSuccess: () => {
+			toast(t("{name} is carrying on", { name: name(work.agent) }));
+			void client.invalidateQueries({ queryKey: ["item", item.id] });
+			void client.invalidateQueries({ queryKey: ["record-runs", item.id] });
+			void client.invalidateQueries({ queryKey: ["items", "stalled"] });
+			void client.invalidateQueries({ queryKey: ["events", item.id] });
+		},
+		onError: (error: Error) => toast(describe(error)),
+	});
 	const stop = useMutation({
 		mutationFn: () => stopFiring(work.run as string),
 		onSuccess: () => {
@@ -142,6 +171,8 @@ export function AgentWorkRow({ work, item }: { work: AgentWork; item: Item }) {
 	const teammate = teammates.get(work.agent);
 	const canNudge = work.kind === "stopped" || work.kind === "halted" || work.kind === "failed" || work.kind === "skipped";
 	const canStop = (work.kind === "working" || work.kind === "queued") && work.run !== undefined;
+	// Resume only where a run can start; otherwise say what to do instead.
+	const offer = resumeOffer(work);
 	return (
 		<div className={`agent-work-row${needsPerson(work) ? " warn" : ""}`} role="status">
 			<Icon size={15} className={work.kind === "working" ? "spin" : undefined} aria-hidden="true" />
@@ -150,7 +181,8 @@ export function AgentWorkRow({ work, item }: { work: AgentWork; item: Item }) {
 				<span className="quiet">
 					{work.problem !== undefined && work.problem !== "" && <>{work.problem} · </>}
 					{work.kind === "stopped" && t("Its turn ends when it passes the task on, sends it back, or asks someone.")}
-					{work.kind === "halted" && t("It holds the task at this stage until it's nudged or the task is moved.")}
+					{work.kind === "halted" && t("It holds the task at this stage until it's resumed, nudged or the task is moved.")}
+					{offer === "used_today" && t("It has used today's runs, so a resume waits until tomorrow. Nudge it then, or move the task on yourself.")}
 					{work.since !== undefined && <> {ago(Date.parse(work.since))}</>}
 				</span>
 				{nudging && (
@@ -185,6 +217,17 @@ export function AgentWorkRow({ work, item }: { work: AgentWork; item: Item }) {
 							{t("Stop the run")}
 						</button>
 					)}
+					{offer === "resume" && (
+						<button type="button" className="ghost small agent-resume" disabled={resume.isPending} onClick={() => resume.mutate()}>
+							<Play size={13} aria-hidden="true" />
+							{t("Resume {name}", { name: name(work.agent) })}
+						</button>
+					)}
+					{offer === "reconnect" && teammate !== undefined && (
+						<Link className="button ghost small" to={path(`teammates/${encodeURIComponent(teammate.id)}`)}>
+							{t("Reconnect it")}
+						</Link>
+					)}
 					{canNudge && (
 						<button
 							type="button"
@@ -197,7 +240,7 @@ export function AgentWorkRow({ work, item }: { work: AgentWork; item: Item }) {
 							{t("Nudge {name}", { name: name(work.agent) })}
 						</button>
 					)}
-					{teammate !== undefined && work.kind !== "working" && work.kind !== "asking" && (
+					{teammate !== undefined && work.kind !== "working" && work.kind !== "asking" && offer !== "reconnect" && (
 						<Link className="button ghost small" to={path(`teammates/${encodeURIComponent(teammate.id)}`)}>
 							{work.kind === "no_runner" ? t("Connect its runner") : work.kind === "paused" ? t("Resume it") : t("See its runs")}
 						</Link>

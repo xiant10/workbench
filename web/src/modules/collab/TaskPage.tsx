@@ -521,6 +521,7 @@ function stageMove(detail: Record<string, unknown>, item: Item): string {
  * passed the task between agents once too often went to the sender's manager instead, and says so.
  */
 function handedTo(event: { kind: string; detail: Record<string, unknown> }, name: (id: string) => string, t: (text: string, values?: Record<string, string>) => string): string {
+	if (event.kind === "agent.resumed" && typeof event.detail.user_id === "string") return ` · ${name(event.detail.user_id)}`;
 	if (!["offer.sent", "offer.assigned", "item.reassigned", "workflow.moved"].includes(event.kind)) return "";
 	const to = event.detail.to;
 	if (typeof to !== "string" || to === "") return "";

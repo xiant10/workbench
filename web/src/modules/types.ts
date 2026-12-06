@@ -70,8 +70,8 @@ export type WorkbenchModule = {
 	access?: "role";
 	routes: ModuleRoute[];
 	nav: ModuleNav[];
-	/** What a notification's event kind means to a reader. */
-	eventLabel(kind: string): string;
+	/** What a notification's event kind means to a reader, with its detail where the module says more from it. */
+	eventLabel(kind: string, detail?: Record<string, unknown>): string;
 	/**
 	 * Pages for this module's records, by type, with `:id` where the ID goes, such as `{ work_item: "tasks/:id" }`. A
 	 * notification from any module whose target names one of these records opens it.

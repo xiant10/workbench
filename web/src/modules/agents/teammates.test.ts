@@ -39,7 +39,12 @@ describe("intake events and instruction", () => {
 			expect(events).toContain("work.answered");
 		}
 		expect(EXTERNAL_INTAKE_EVENTS).not.toContain("work_group.item_added");
-		expect(INTAKE_EVENTS).toHaveLength(8);
+		expect(INTAKE_EVENTS).toHaveLength(9);
+	});
+
+	it("hear a person's Resume, for hosted and external teammates alike", () => {
+		for (const events of [INTAKE_EVENTS, EXTERNAL_INTAKE_EVENTS]) expect(events).toContain("work.resumed");
+		expect(INTAKE_INSTRUCTION).toContain("- Resumed:");
 	});
 
 	it("start from the brief, pass with outputs, and ask and answer with the tools", () => {
@@ -51,10 +56,17 @@ describe("intake events and instruction", () => {
 
 describe("an intake made before questions", () => {
 	it("needs both updates, and none once made now", () => {
-		expect(intakeOutdated(automation(before, oldInstruction), false)).toEqual({ events: ["work.asked", "work.answered"], instruction: true });
+		expect(intakeOutdated(automation(before, oldInstruction), false)).toEqual({ events: ["work.asked", "work.answered", "work.resumed"], instruction: true });
 		expect(needsUpdate(automation(INTAKE_EVENTS, INTAKE_INSTRUCTION), false)).toBe(false);
 		expect(needsUpdate(automation(EXTERNAL_INTAKE_EVENTS, INTAKE_INSTRUCTION), true)).toBe(false);
-		expect(intakeOutdated(automation([...before, "work.asked", "work.answered"], oldInstruction), false)).toEqual({ events: [], instruction: true });
+		expect(intakeOutdated(automation([...before, "work.asked", "work.answered", "work.resumed"], oldInstruction), false)).toEqual({ events: [], instruction: true });
+	});
+
+	it("an intake from before Resume needs work.resumed and the instruction's resumed line", () => {
+		const beforeResume = INTAKE_INSTRUCTION.split("\n").filter((line) => !line.startsWith("- Resumed:")).join("\n");
+		const events = INTAKE_EVENTS.filter((kind) => kind !== "work.resumed");
+		expect(intakeOutdated(automation(events, beforeResume), false)).toEqual({ events: ["work.resumed"], instruction: true });
+		expect(intakeOutdated(automation(EXTERNAL_INTAKE_EVENTS.filter((kind) => kind !== "work.resumed"), INTAKE_INSTRUCTION), true)).toEqual({ events: ["work.resumed"], instruction: false });
 	});
 
 	it("finishing patches its events and instruction, keeping the automation", async () => {
@@ -62,11 +74,11 @@ describe("an intake made before questions", () => {
 		await finishTeammate(teammate, { everyone: false, notify: "" });
 		const writes = calls.filter((c) => c.method !== "GET");
 		expect(writes).toEqual([
-			{ method: "PATCH", path: "/api/modules/automations/admin/automations/aut_1", body: { event_kinds: [...before, "work.asked", "work.answered"], instruction: INTAKE_INSTRUCTION } },
+			{ method: "PATCH", path: "/api/modules/automations/admin/automations/aut_1", body: { event_kinds: [...before, "work.asked", "work.answered", "work.resumed"], instruction: INTAKE_INSTRUCTION } },
 		]);
 	});
 
-	it("finishing a new teammate posts the eight events and the instruction", async () => {
+	it("finishing a new teammate posts the nine events and the instruction", async () => {
 		const calls = serve(undefined);
 		await finishTeammate(teammate, { everyone: false, notify: "usr_a" });
 		const posted = calls.find((c) => c.method === "POST")?.body as { event_kinds: string[]; instruction: string; target: string };

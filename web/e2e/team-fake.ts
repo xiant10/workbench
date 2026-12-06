@@ -42,8 +42,11 @@ export class World {
 	runners: Record<string, number> = {};
 	/** Agents woken about an item that haven't acted since, by item ID, as collab's single read says. */
 	working: Record<string, { user_id: string; since: string }[]> = {};
-	/** Collab's stall marks, by item ID: agents whose run ended without acting, and whom collab told. Any event clears them. */
-	stalled: Record<string, { user_id: string; since: string; firing: string; notified: string }[]> = {};
+	/**
+	 * Collab's marks, by item ID: agents whose run ended with them still holding the item, how (state, reason,
+	 * stopped_by), and whom the mark names (notified). Any event clears them.
+	 */
+	stalled: Record<string, { user_id: string; since: string; firing: string; notified: string; state?: string; reason?: string; stopped_by?: string }[]> = {};
 	/** t10-automations' runs on records, as an admin reads them by ref. */
 	runs: { id: string; ref: string; principal: string; state: string; scheduled_for: string; finished_at: string | null; problem?: string; stopped_by?: string; automation_name: string }[] = [];
 	/** Runner keys made, by automation ID. */
@@ -78,10 +81,13 @@ export class World {
 		if (kind !== "work.agent_stalled") delete this.stalled[item];
 	}
 
-	/** Marks an agent stalled on an item as collab does on a done run that didn't act, telling notified. */
-	stall(item: Item, agent: string, notified: string) {
-		this.event(item.id, "system:sweep", "work.agent_stalled", { user_id: agent, firing: "fir_1" });
-		this.stalled[item.id] = [{ user_id: agent, since: now(), firing: "fir_1", notified }];
+	/**
+	 * Marks an agent on an item as collab does when its run ends with it holding the item: by default a done run that
+	 * didn't act, naming notified.
+	 */
+	stall(item: Item, agent: string, notified: string, how: { state?: string; reason?: string; stopped_by?: string } = {}) {
+		this.event(item.id, "system:sweep", "work.agent_stalled", { user_id: agent, firing: "fir_1", state: how.state ?? "done", ...(how.reason ? { reason: how.reason } : {}) });
+		this.stalled[item.id] = [{ user_id: agent, since: now(), firing: "fir_1", notified, state: how.state ?? "done", reason: how.reason ?? "", stopped_by: how.stopped_by ?? "" }];
 	}
 
 	/** Moves an item as collab does, keeping a hand-off. */
@@ -133,7 +139,7 @@ export class World {
 			can: { edit: true, cancel: owner, claim: false, send: owner, delete: owner, manage_people: owner },
 			pending_offers: [],
 			working: this.working[item.id] ?? [],
-			stalled: (this.stalled[item.id] ?? []).map(({ user_id, since, firing }) => ({ user_id, since, firing })),
+			stalled: (this.stalled[item.id] ?? []).map(({ user_id, since, firing, state, reason, stopped_by }) => ({ user_id, since, firing, state, reason, stopped_by })),
 			moves: [],
 			type: "collab.task",
 			fields: {},
@@ -385,6 +391,14 @@ function handle(route: Route, w: World) {
 			return json({ id: id("cmt"), author_id: me, body: body?.body, created_at: now() }, 201);
 		}
 		if (rest === "/comments") return json({ comments: [], next_cursor: "" });
+		if (rest === "/resume" && method === "POST") {
+			// Wakes the agent holding it, with no comment.
+			const agent = String(body?.agent ?? "");
+			if (!i.owners.includes(agent)) return error(409, "not_held");
+			w.working[i.id] = [{ user_id: agent, since: now() }];
+			w.event(i.id, me, "agent.resumed", { user_id: agent });
+			return route.fulfill({ status: 204 });
+		}
 		if (rest === "/handoffs") return json({ handoffs: w.handoffs.filter((h) => h.item === i.id) });
 		if (rest === "/questions") return json({ questions: w.questions.filter((q) => q.item_id === i.id) });
 		if (rest === "/stage" && method === "POST") {

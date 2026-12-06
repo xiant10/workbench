@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RecordRun } from "../automations/api.ts";
-import { agentWork, needsPerson } from "./agentState.ts";
+import { agentWork, needsPerson, resumeOffer } from "./agentState.ts";
 import type { Item } from "./api.ts";
 
 const item = (change: Partial<Item> = {}): Item => ({
@@ -65,5 +65,34 @@ describe("what an agent holding a task is doing", () => {
 		const busy = item({ working: [{ user_id: "acc_b", since: "2026-12-01T10:01:00Z" }] });
 		expect(agentWork(busy, undefined, none, new Set(["acc_b"]))?.kind).toBe("paused");
 		expect(agentWork(busy, undefined, new Set(["acc_b"]), none)?.kind).toBe("no_runner");
+	});
+
+	it("reads how the run ended from collab's mark, with no runs read", () => {
+		const mark = (change: object) => item({ stalled: [{ user_id: "acc_b", since: "2026-12-01T10:08:00Z", firing: "fir_1", ...change }] });
+		expect(agentWork(mark({ state: "done" }), undefined, none, none)).toMatchObject({ kind: "stopped" });
+		expect(agentWork(mark({ state: "stopped", stopped_by: "usr_c" }), undefined, none, none)).toMatchObject({ kind: "halted", by: "usr_c", since: "2026-12-01T10:08:00Z" });
+		expect(agentWork(mark({ state: "failed", reason: "time_limit" }), undefined, none, none)).toMatchObject({ kind: "failed", reason: "time_limit" });
+		expect(agentWork(mark({ state: "skipped", reason: "no_runner" }), undefined, none, none)).toMatchObject({ kind: "skipped", reason: "no_runner" });
+		// A failed mark with no reason reads as an error; paused wins over any mark.
+		expect(agentWork(mark({ state: "failed" }), undefined, none, none)).toMatchObject({ kind: "failed", reason: "error" });
+		expect(agentWork(mark({ state: "failed", reason: "time_limit" }), undefined, none, new Set(["acc_b"]))?.kind).toBe("paused");
+	});
+});
+
+describe("whether Resume can work", () => {
+	const at = "2026-12-01T10:00:00Z";
+	const now = Date.parse("2026-12-01T11:00:00Z");
+	it("is offered after a run ended without acting, was stopped, failed or was skipped", () => {
+		for (const kind of ["stopped", "halted", "failed", "skipped"] as const) expect(resumeOffer({ kind, agent: "acc_b", since: at }, now)).toBe("resume");
+		expect(resumeOffer({ kind: "working", agent: "acc_b" }, now)).toBeUndefined();
+		expect(resumeOffer({ kind: "paused", agent: "acc_b" }, now)).toBeUndefined();
+	});
+	it("asks to reconnect a teammate that can't run", () => {
+		for (const reason of ["consent_ended", "grant_refused", "not_teammate"]) expect(resumeOffer({ kind: "failed", agent: "acc_b", reason, since: at }, now)).toBe("reconnect");
+	});
+	it("waits for tomorrow once today's runs are used, then offers it", () => {
+		expect(resumeOffer({ kind: "skipped", agent: "acc_b", reason: "daily_limit", since: at }, now)).toBe("used_today");
+		expect(resumeOffer({ kind: "skipped", agent: "acc_b", reason: "daily_limit", since: at }, now + 24 * 60 * 60 * 1000)).toBe("resume");
+		expect(resumeOffer({ kind: "skipped", agent: "acc_b", reason: "hop_limit", since: at }, now)).toBe("resume");
 	});
 });

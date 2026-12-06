@@ -1,11 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Clock, MessageCircleQuestion, Route, UserCheck, UserX } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useI18n } from "../../lib/i18n.tsx";
 import { usePaged } from "../../lib/paged.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
 import { agentOn } from "./agentState.ts";
-import { dueDay, itemsPage, listItems, listOffers, today } from "./api.ts";
+import { dueDay, getItem, type Item, itemsPage, listItems, listOffers, today } from "./api.ts";
 import { OfferRow, WaitingRow } from "./offers.tsx";
 import { StageChip } from "./team.tsx";
 import { usePeople } from "./usePeople.ts";
@@ -19,8 +19,12 @@ export function HomeRows() {
 	const owned = usePaged(["items", "owned"], (cursor) => itemsPage("view=owned", cursor));
 	// Tasks with a question that waits on this person's answer.
 	const asked = useQuery({ queryKey: ["items", "asked"], queryFn: () => listItems("view=asked") });
-	// Tasks whose agent teammate stopped without acting, where collab told this person: the workflow's lead, or who sent it.
+	// Tasks whose agent teammate's run ended with it still holding them, where collab's mark names this person: the
+	// workflow's lead or who sent it, or who stopped the run. A list row doesn't carry the mark, so each task is read once
+	// more, sharing its page's cache, to say how the run ended.
 	const stalled = useQuery({ queryKey: ["items", "stalled"], queryFn: () => listItems("view=stalled") });
+	const stalledItems = Array.isArray(stalled.data) ? stalled.data : [];
+	const stalledReads = useQueries({ queries: stalledItems.map((item) => ({ queryKey: ["item", item.id], queryFn: () => getItem(item.id), retry: false })) });
 	const pending = (Array.isArray(inbox.data) ? inbox.data : []).filter((offer) => offer.state === "pending");
 	// Tasks that reached a workflow stage this person holds: their turn, which says more than who assigned it.
 	const turns = (Array.isArray(owned.data) ? owned.data : []).filter((item) => item.stage !== undefined && item.stage !== "" && (item.status === "todo" || item.status === "doing"));
@@ -44,13 +48,13 @@ export function HomeRows() {
 					</div>
 				</li>
 			))}
-			{(Array.isArray(stalled.data) ? stalled.data : []).map((item) => (
+			{stalledItems.map((item, i) => (
 				<li key={`stalled-${item.id}`} className="row" data-testid="home-stalled">
 					<span className="row-icon warn">
 						<AlertTriangle size={16} aria-hidden="true" />
 					</span>
 					<div className="row-main">
-						<Link to={path(`tasks/${item.id}`)}>{t("{name} stopped without acting on {title}", { name: name(agentOn(item) ?? ""), title: item.title })}</Link>
+						<Link to={path(`tasks/${item.id}`)}>{stalledLine(stalledReads[i]?.data ?? item, t, name)}</Link>
 					</div>
 				</li>
 			))}
@@ -120,4 +124,21 @@ export function WaitingRows() {
 			))}
 		</>
 	);
+}
+
+/** Home's line for a task whose agent's run ended with it holding the task, worded by how it ended. */
+function stalledLine(item: Item, t: (text: string, values?: Record<string, string>) => string, name: (id: string) => string): string {
+	const agent = agentOn(item) ?? item.stalled?.[0]?.user_id ?? "";
+	const mark = item.stalled?.find((one) => one.user_id === agent) ?? item.stalled?.[0];
+	const values = { name: name(agent), title: item.title };
+	switch (mark?.state) {
+		case "stopped":
+			return t("You stopped {name} on {title}", values);
+		case "failed":
+			return t("{name}'s run failed on {title}", values);
+		case "skipped":
+			return t("{name}'s run was skipped on {title}", values);
+		default:
+			return t("{name} stopped without acting on {title}", values);
+	}
 }

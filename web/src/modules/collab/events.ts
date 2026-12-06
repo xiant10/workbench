@@ -42,19 +42,25 @@ const EVENTS: Record<string, string> = {
 	"work_group.workflow_changed": "Changed a work group's workflow",
 	"work_group.workflow_removed": "Removed a work group's workflow",
 	"work.agent_stalled": "An agent teammate stopped without acting",
+	"work.agent_stalled.stopped": "An agent teammate's run was stopped",
+	"work.agent_stalled.failed": "An agent teammate's run failed",
+	"work.agent_stalled.skipped": "An agent teammate's run was skipped",
+	"agent.resumed": "Resumed an agent teammate",
 	"question.asked": "Asked you a question",
 	"question.answered": "Answered a question",
 	"question.readdressed": "Passed a question to you",
 	"question.withdrawn": "Withdrew a question",
 };
 
-export function eventLabel(kind: string): string {
-	return EVENTS[kind] ?? kind;
+/** A notification's label: by its kind, or for one whose detail says more, such as how an agent's run ended, by that. */
+export function eventLabel(kind: string, detail?: Record<string, unknown>): string {
+	return EVENTS[detail === undefined ? kind : eventKey({ kind, detail })] ?? EVENTS[kind] ?? kind;
 }
 
 /** A workflow move reads by its result: passed, skipped, sent back, finished, started as it was made, or to the lead past its rounds. */
 export function eventKey(event: { kind: string; detail: Record<string, unknown> }): string {
 	if (event.kind === "workflow.left" && event.detail.reason === "work_group_changed") return "workflow.left.work_group_changed";
+	if (event.kind === "work.agent_stalled" && ["stopped", "failed", "skipped"].includes(String(event.detail.state))) return `work.agent_stalled.${String(event.detail.state)}`;
 	if (event.kind !== "workflow.moved") return event.kind;
 	if (event.detail.done === true) return "workflow.moved.done";
 	if (event.detail.reason === "auto_start") return "workflow.moved.auto";
@@ -78,6 +84,8 @@ export function runCause(kind: string, name: string, t: (text: string, vars?: Re
 			return t("Comment by {name}", { name });
 		case "work_group.item_added":
 			return t("{name} added a task to its work group", { name });
+		case "work.resumed":
+			return t("{name} asked it to carry on", { name });
 		default:
 			return kind;
 	}

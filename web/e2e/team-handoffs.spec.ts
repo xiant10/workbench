@@ -153,7 +153,7 @@ test("a teammate made before questions is brought up to date", async ({ page }) 
 	await expect(mark).toBeVisible();
 	await mark.getByRole("button", { name: "Update it" }).click();
 	await expect(mark).toHaveCount(0);
-	expect(w.automations[0]?.event_kinds).toHaveLength(8);
+	expect(w.automations[0]?.event_kinds).toHaveLength(9);
 	expect(w.automations[0]?.event_kinds).toContain("work_group.item_added");
 	expect(w.automations[0]?.instruction).toContain("work_brief");
 });

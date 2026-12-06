@@ -25,7 +25,7 @@ export type Item = {
 	/** Agent teammates told about it lately that haven't acted since. Only a single read has it. */
 	working?: { user_id: string; since: string }[];
 	/** Agent teammates whose run ended without acting on it, until anyone acts. Only a single read has it. */
-	stalled?: { user_id: string; since: string; firing: string }[];
+	stalled?: Mark[];
 	/** The latest comment that mentioned the reader, if they've done nothing on it since. Only a single read has it. */
 	mention?: { from: string; body: string; at: string };
 	/** Where its work happens elsewhere, such as the pull request an agent teammate opened. */
@@ -120,6 +120,13 @@ export type Place = { workflow: Workflow; stage: Stage | null; pass?: Step; ways
 export type LinkKind = "pull_request" | "commit" | "build" | "document" | "other";
 export type ItemLink = { id: string; url: string; title: string; kind: LinkKind; added_by: string; created_at: string };
 
+/**
+ * An agent teammate's mark on a task: its run ended with it still holding the task. `state` is how (done means without
+ * acting); `reason` is t10-automations' code for a failed or skipped run, and `stopped_by` who stopped a stopped one.
+ * A collab from before these fields sends none of the three, which reads as done.
+ */
+export type Mark = { user_id: string; since: string; firing: string; state?: "done" | "stopped" | "failed" | "skipped"; reason?: string; stopped_by?: string };
+
 export type Can = { edit: boolean; cancel: boolean; claim: boolean; send: boolean; delete: boolean; manage_people: boolean };
 
 /**
@@ -207,6 +214,8 @@ export const claimItem = (id: string) => postJSON<Item>(`${base}/work-items/${id
 export const stopOwning = (id: string) => send<void>("DELETE", `/work-items/${id}/owners/me`);
 export const addCollaborator = (id: string, user: string) => send<void>("PUT", `/work-items/${id}/collaborators/${user}`);
 export const removeCollaborator = (id: string, user: string) => send<void>("DELETE", `/work-items/${id}/collaborators/${user}`);
+/** Wakes the agent account holding the task, with no comment: it carries on from where it stopped. */
+export const resumeAgent = (id: string, agent: string) => send<void>("POST", `/work-items/${id}/resume`, { agent });
 export const addComment = (id: string, body: string, mentions: string[] = []) => postJSON<Comment>(`${base}/work-items/${id}/comments`, { body, mentions });
 /** Collab takes the title and kind from the URL when they're left out. */
 export const addLink = (id: string, link: { url: string; title?: string; kind?: LinkKind }) => postJSON<ItemLink>(`${base}/work-items/${id}/links`, link);
