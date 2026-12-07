@@ -43,8 +43,10 @@ test("a saved app that's gone says so", async ({ page }) => {
 	await expect(page.getByRole("option", { name: "old (no longer available)" })).toBeAttached();
 });
 
-test("no apps, no card", async ({ page }) => {
+test("no apps: the card shows Workbench, and can't be changed", async ({ page }) => {
 	await open(page, { start_app: "", default_app: "workbench", start_apps: [] }, []);
-	await expect(page.getByRole("searchbox", { name: "Find a person or unit" })).toBeVisible();
-	await expect(page.getByRole("combobox", { name: "Start page" })).toHaveCount(0);
+	const choice = page.getByRole("combobox", { name: "Start page" });
+	await expect(choice).toBeDisabled();
+	await expect(choice).toHaveValue("workbench");
+	await expect(page.getByText("This deployment has no other app yet")).toBeVisible();
 });

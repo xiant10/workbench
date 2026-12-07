@@ -740,6 +740,7 @@ export const ZH: Record<string, string> = {
 	"Start page": "起始页面",
 	"Where members land after signing in when they didn't open a page. People who chose their own start keep it, and anyone who can't use the app starts in the next place.": "成员登录时若未打开具体页面，会进入这里。自己选过开始页面的人保持自己的选择；无法使用该应用的人会进入下一个位置。",
 	"Deployment default ({name})": "部署默认（{name}）",
+	"Where members land after signing in when they didn't open a page. This deployment has no other app yet, so everyone starts in Workbench. When one is added, you can choose it here.": "成员登录时若未打开具体页面，会进入这里。本系统目前没有其他应用，所以所有人都从工作台开始。添加应用后，可在此选择。",
 	"{name} (no longer available)": "{name}（已不可用）",
 	"Sign in with an authenticator before requiring one, or you'd lock yourself out.": "请先用身份验证器登录再开启此要求，否则您会把自己锁在外面。",
 	"That already exists.": "已经存在。",

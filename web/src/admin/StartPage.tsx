@@ -7,7 +7,8 @@ import { useFailure } from "./members.ts";
 
 /**
  * Where this tenant's members start after signing in, when they open no particular page. The auth service decides it:
- * a person's own choice wins, and an app someone can't use is skipped for them. Shown only when there's an app to pick.
+ * a person's own choice wins, and an app someone can't use is skipped for them. Always shown, so admins find it before
+ * the deployment has an app; until then the only start is Workbench, and the choice is disabled.
  */
 export function StartPage() {
 	const { t, language } = useI18n();
@@ -21,16 +22,23 @@ export function StartPage() {
 		onError: failed,
 	});
 	const apps = info.data?.start_apps ?? [];
-	if (apps.length === 0) return null;
 	const label = (app: StartApp) => (language === "zh" ? app.label_zh : app.label);
 	const nameOf = (id: string) => (id === "workbench" ? t("Workbench") : label(apps.find((app) => app.id === id) ?? { id, label: id, label_zh: id }));
 	const current = info.data?.start_app ?? "";
 	const deploymentDefault = nameOf(info.data?.default_app ?? "workbench");
 	const gone = current !== "" && current !== "workbench" && !apps.some((app) => app.id === current);
+	const none = info.data !== undefined && apps.length === 0 && !gone;
 	return (
 		<div className="card start-page">
-			<Setting title={t("Start page")} hint={t("Where members land after signing in when they didn't open a page. People who chose their own start keep it, and anyone who can't use the app starts in the next place.")}>
-				<select aria-label={t("Start page")} value={current} disabled={save.isPending} onChange={(event) => save.mutate(event.target.value)}>
+			<Setting
+				title={t("Start page")}
+				hint={
+					none
+						? t("Where members land after signing in when they didn't open a page. This deployment has no other app yet, so everyone starts in Workbench. When one is added, you can choose it here.")
+						: t("Where members land after signing in when they didn't open a page. People who chose their own start keep it, and anyone who can't use the app starts in the next place.")
+				}
+			>
+				<select aria-label={t("Start page")} value={none ? "workbench" : current} disabled={none || info.data === undefined || save.isPending} onChange={(event) => save.mutate(event.target.value)}>
 					<option value="">{t("Deployment default ({name})", { name: deploymentDefault })}</option>
 					<option value="workbench">{t("Workbench")}</option>
 					{apps.map((app) => (
