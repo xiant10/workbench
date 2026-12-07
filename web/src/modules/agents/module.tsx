@@ -4,7 +4,7 @@ import { ConnectorPage } from "../../connectors/ConnectorPage.tsx";
 import { ConnectorsPage } from "../../connectors/ConnectorsPage.tsx";
 import { ModelKeysSettings } from "../../modelkeys/ModelKeys.tsx";
 import { SkillPage } from "../../skills/SkillPage.tsx";
-import { AdminSkills, SkillsPage } from "../../skills/SkillsPage.tsx";
+import { SkillsPage } from "../../skills/SkillsPage.tsx";
 import type { WorkbenchModule } from "../types.ts";
 import { AgentPage } from "./AgentPage.tsx";
 import { AgentSettings } from "./AgentSettings.tsx";
@@ -36,7 +36,6 @@ export const agents: WorkbenchModule = {
 	HomeRows,
 	admin: [
 		{ joins: "agents", Settings: AgentSettings },
-		{ id: "skills", label: "Skills", icon: Wand2, Settings: AdminSkills },
-		{ id: "model-keys", label: "Model keys", icon: KeyRound, Settings: ModelKeysSettings },
+		{ id: "model-keys", label: "Model keys", icon: KeyRound, after: "agents", Settings: ModelKeysSettings },
 	],
 };

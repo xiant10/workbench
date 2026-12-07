@@ -74,9 +74,9 @@ test.describe("not deployed", () => {
 	}
 
 	test("Administration loses the module's tabs", async ({ page }) => {
-		await open(page, { role: "admin", asked: [], modules: ["collab"] }, "/t/ten_a/admin?tab=skills");
+		await open(page, { role: "admin", asked: [], modules: ["collab"] }, "/t/ten_a/admin?tab=model-keys");
 		await expect(page.getByRole("tab", { name: "People" })).toHaveAttribute("aria-selected", "true");
-		await expect(page.getByRole("tab", { name: "Skills" })).toHaveCount(0);
+		await expect(page.getByRole("tab", { name: "Model keys" })).toHaveCount(0);
 		await expect(page.getByRole("tab", { name: "Facilities" })).toHaveCount(0);
 	});
 
@@ -87,7 +87,7 @@ test.describe("not deployed", () => {
 });
 
 test.describe("deployed", () => {
-	test("an admin gets Skills in the sidebar, palette and Administration; a member gets Connectors only", async ({ page, browser }) => {
+	test("an admin gets Skills in the sidebar and palette, not again in Administration; a member gets Connectors only", async ({ page, browser }) => {
 		await open(page, { role: "admin", asked: [] });
 		await expect(page.getByTestId("nav-skills")).toBeVisible();
 		await expect(page.getByTestId("nav-connectors")).toBeVisible();
@@ -95,7 +95,12 @@ test.describe("deployed", () => {
 		await page.getByRole("combobox", { name: "Search", exact: true }).fill("Skills");
 		await expect(page.locator("#palette-list").getByRole("option", { name: "Skills" })).toBeVisible();
 		await page.goto("/t/ten_a/admin?tab=skills");
-		await expect(page.getByRole("tab", { name: "Skills" })).toHaveAttribute("aria-selected", "true");
+		await expect(page.getByRole("tab", { name: "People" })).toHaveAttribute("aria-selected", "true");
+		await expect(page.getByRole("tab", { name: "Skills" })).toHaveCount(0);
+		await expect(page.getByRole("tab", { name: "Knowledge" })).toHaveCount(0);
+		// Model keys sits beside Agents, and Activity stays last.
+		const tabs = await page.getByRole("tab").allTextContents();
+		expect(tabs.map((tab) => tab.trim())).toEqual(["People", "Organization", "Roles", "Security", "Agents", "Model keys", "Activity"]);
 
 		const member = await (await browser.newContext()).newPage();
 		await open(member, { role: "member", asked: [] });
@@ -142,10 +147,10 @@ test.describe("deployed but down", () => {
 		await expect(box).toHaveValue("Morning brief");
 	});
 
-	test("Administration's tab for it says so", async ({ page }) => {
-		await open(page, { role: "admin", asked: [], unavailable: ["knowledge"], modules: ["collab"] }, "/t/ten_a/admin?tab=knowledge");
-		await expect(page.getByRole("tab", { name: "Knowledge" })).toHaveAttribute("aria-selected", "true");
-		await expect(page.getByText("Knowledge is unavailable right now.")).toBeVisible();
+	test("Administration's tab for it says so, by the tab's name", async ({ page }) => {
+		await open(page, { role: "admin", asked: [], unavailable: ["agents"], modules: ["collab"] }, "/t/ten_a/admin?tab=model-keys");
+		await expect(page.getByRole("tab", { name: "Model keys" })).toHaveAttribute("aria-selected", "true");
+		await expect(page.getByText("Model keys is unavailable right now.")).toBeVisible();
 	});
 });
 

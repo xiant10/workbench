@@ -1,7 +1,7 @@
 import { navigateOptions } from "../lib/layout.ts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, Handshake, History, KeyRound, LockKeyhole, type LucideIcon, ShieldCheck, Sparkles, Square, UserPlus, Users } from "lucide-react";
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useI18n } from "../lib/i18n.tsx";
 import { CopyButton, Dialog, Empty, Setting, Skeleton, useFeedback } from "../lib/ui.tsx";
@@ -32,12 +32,14 @@ const TABS: Record<AdminTab, { label: string; icon: LucideIcon }> = {
 	organization: { label: "Organization", icon: Building2 },
 	roles: { label: "Roles", icon: ShieldCheck },
 	agents: { label: "Agents", icon: Sparkles },
-	security: { label: "Security and policies", icon: LockKeyhole },
+	security: { label: "Security", icon: LockKeyhole },
 };
 
 const ACTIVITY = { label: "Activity", icon: History };
 /** Shown only where auth-server serves partner sign-in. */
 const PARTNERS = { label: "Partner sign-in", icon: Handshake };
+
+type Tab = { id: string; label: string; icon: LucideIcon };
 
 /** Everything a tenant admin runs, in one place: the tenant's people and organization from the auth service, and each module's settings. */
 export function AdminPage() {
@@ -47,16 +49,21 @@ export function AdminPage() {
 	const adapters = useAdapters();
 	const [params, setParams] = useSearchParams();
 	const ownTabs = modules.flatMap(({ module }) => adminsOf(module).flatMap((admin) => ("label" in admin ? [{ tabId: admin.id ?? module.id, moduleId: module.id, admin }] : [])));
-	// Built-in tabs, then one for each module with settings of its own, then the log.
-	const tabs: { id: string; label: string; icon: LucideIcon }[] = [
-		...Object.entries(TABS).map(([id, item]) => ({ id, ...item })),
-		...(adapters.data !== undefined ? [{ id: "partners", ...PARTNERS }] : []),
-		...ownTabs.filter(({ tabId }) => !Object.hasOwn(TABS, tabId)).map(({ tabId, admin }) => ({ id: tabId, label: admin.label, icon: admin.icon })),
-		{ id: "activity", ...ACTIVITY },
+	const own = (after?: AdminTab): Tab[] =>
+		ownTabs.filter(({ tabId, admin }) => !Object.hasOwn(TABS, tabId) && admin.after === after).map(({ tabId, admin }) => ({ id: tabId, label: admin.label, icon: admin.icon }));
+	const builtIn = (id: AdminTab): Tab[] => [{ id, ...TABS[id] }, ...own(id)];
+	// Groups, each set apart: people and what they can open, how they sign in, agents, then the tenant's data and its log.
+	// A module's tab follows the built-in tab it names in `after`, or joins the last group.
+	const groups: Tab[][] = [
+		[...builtIn("people"), ...builtIn("organization"), ...builtIn("roles")],
+		[...builtIn("security"), ...(adapters.data !== undefined ? [{ id: "partners", ...PARTNERS }] : [])],
+		builtIn("agents"),
+		[...own(), { id: "activity", ...ACTIVITY }],
 	];
+	const tabs = groups.flat();
 	const asked = params.get("tab") ?? "";
 	const tab = tabs.some((item) => item.id === asked) ? asked : "people";
-	const own = ownTabs.find(({ tabId }) => tabId === tab);
+	const moduleTab = ownTabs.find(({ tabId }) => tabId === tab);
 	if (!isAdmin) {
 		return (
 			<div className="page">
@@ -71,10 +78,15 @@ export function AdminPage() {
 			</header>
 			<p className="quiet">{t("Changes here apply to everyone in this tenant.")}</p>
 			<div className="tabs" role="tablist" onKeyDown={navigateOptions} aria-label={t("Administration")}>
-				{tabs.map((item) => (
-					<button key={item.id} type="button" role="tab" tabIndex={tab === item.id ? 0 : -1} aria-selected={tab === item.id} className={tab === item.id ? "tab active" : "tab"} onClick={() => setParams({ tab: item.id })}>
-						<item.icon size={14} aria-hidden="true" /> {t(item.label)}
-					</button>
+				{groups.filter((group) => group.length > 0).map((group, index) => (
+					<Fragment key={group[0]?.id}>
+						{index > 0 && <span className="tab-divider" aria-hidden="true" />}
+						{group.map((item) => (
+							<button key={item.id} type="button" role="tab" tabIndex={tab === item.id ? 0 : -1} aria-selected={tab === item.id} className={tab === item.id ? "tab active" : "tab"} onClick={() => setParams({ tab: item.id })}>
+								<item.icon size={14} aria-hidden="true" /> {t(item.label)}
+							</button>
+						))}
+					</Fragment>
 				))}
 			</div>
 			{Object.hasOwn(TABS, tab) && <JoinedSettings tab={tab as AdminTab} />}
@@ -85,10 +97,10 @@ export function AdminPage() {
 			{tab === "security" && <Security />}
 			{tab === "partners" && <Partners />}
 			{tab === "activity" && <Activity />}
-			{own !== undefined && (
+			{moduleTab !== undefined && (
 				<section className="admin-section always">
-					<ModuleGate key={own.tabId} id={own.moduleId}>
-						<own.admin.Settings />
+					<ModuleGate key={moduleTab.tabId} id={moduleTab.moduleId} label={moduleTab.admin.label}>
+						<moduleTab.admin.Settings />
 					</ModuleGate>
 				</section>
 			)}

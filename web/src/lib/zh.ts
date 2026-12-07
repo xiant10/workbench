@@ -736,7 +736,7 @@ export const ZH: Record<string, string> = {
 	"Only a platform admin can do that for an admin, or for someone in another tenant.": "对管理员或同时属于其他租户的人，只有平台管理员才能执行此操作。",
 	"Organization": "组织",
 	"People": "成员",
-	"Security and policies": "安全与策略",
+	"Security": "安全",
 	"Sign in with an authenticator before requiring one, or you'd lock yourself out.": "请先用身份验证器登录再开启此要求，否则您会把自己锁在外面。",
 	"That already exists.": "已经存在。",
 	"That value isn't valid.": "该值无效。",

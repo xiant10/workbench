@@ -22,10 +22,6 @@ const BASES_SHOWN = 5;
 
 type View = { kind: "all" } | { kind: "set"; id: string } | { kind: "base"; id: string } | { kind: "trash" } | { kind: "activity" } | { kind: "agents" } | { kind: "index" };
 
-export function KnowledgeAdmin() {
-	const { tenant } = useWorkspace();
-	return <Library key={tenant} admin />;
-}
 export function KnowledgePage() {
 	const { tenant, isAdmin } = useWorkspace();
 	return (

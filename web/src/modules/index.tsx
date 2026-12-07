@@ -83,8 +83,11 @@ function nameOf(module: WorkbenchModule): string {
 	return module.nav[0]?.label ?? module.id;
 }
 
-/** Wraps a module's page by its state. A page already open stays open if its module goes down, so nothing typed is lost. */
-export function ModuleGate({ id, children }: { id: string; children: ReactNode }) {
+/**
+ * Wraps a module's page by its state. A page already open stays open if its module goes down, so nothing typed is lost.
+ * `label` names what's wrapped, such as an Administration tab, where the module's first menu entry would mislead.
+ */
+export function ModuleGate({ id, label, children }: { id: string; label?: string; children: ReactNode }) {
 	const { t } = useI18n();
 	const { tenant, config, isAdmin } = useWorkspace();
 	const client = useQueryClient();
@@ -105,7 +108,7 @@ export function ModuleGate({ id, children }: { id: string; children: ReactNode }
 	if (state === "unavailable" && !opened.current) {
 		return (
 			<div className="page">
-				<Empty icon={CircleAlert} title={t("{name} is unavailable right now.", { name: t(nameOf(module)) })}>
+				<Empty icon={CircleAlert} title={t("{name} is unavailable right now.", { name: t(label ?? nameOf(module)) })}>
 					<button type="button" className="primary" onClick={() => void client.invalidateQueries({ queryKey: configQuery.queryKey })}>
 						{t("Retry")}
 					</button>

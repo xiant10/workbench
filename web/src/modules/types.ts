@@ -42,9 +42,11 @@ export type AdminTab = "people" | "organization" | "roles" | "agents" | "securit
 
 /**
  * A module's settings in Administration, for tenant admins. `Settings` renders whole cards. A module with one or two
- * switches joins the built-in tab they belong with; one with more takes a tab of its own, after the built-in ones.
+ * switches joins the built-in tab they belong with; one with more takes a tab of its own, beside the built-in tab named
+ * in `after`, or with the tenant's data before Activity. A module page that's already in the menu, such as a library,
+ * stays there and gets no tab: Administration holds settings, not a second copy of a page.
  */
-export type ModuleAdmin = { Settings: ComponentType } & ({ joins: AdminTab } | { label: string; icon: LucideIcon; id?: string });
+export type ModuleAdmin = { Settings: ComponentType } & ({ joins: AdminTab } | { label: string; icon: LucideIcon; id?: string; after?: AdminTab });
 
 /** Something a new tenant needs from its admin, shown on Home until it's done. `check` asks the module, so it can't drift from what's true. */
 export type SetupStep = {

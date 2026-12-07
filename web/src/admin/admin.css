@@ -133,3 +133,6 @@
 .check-result dl > div { display: contents; }
 .check-result dt { color: var(--muted); }
 .check-result dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Administration's tabs, in groups: people, sign-in, agents, then data and the log. */
+.admin .tab-divider { flex: none; align-self: center; width: 1px; height: 1.1rem; margin: 0 0.4rem; background: var(--line); }
