@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withNames } from "./usePeople.ts";
+import { personName, withNames } from "./usePeople.ts";
 
 describe("withNames", () => {
 	const names: Record<string, string> = { usr_76d4: "Mei Lin", acc_1855: "Quote desk" };
@@ -11,5 +11,18 @@ describe("withNames", () => {
 
 	it("leaves an unknown ID and other text alone", () => {
 		expect(withNames("@usr_beef and mail@example.com and @Mei", nameOf)).toBe("@usr_beef and mail@example.com and @Mei");
+	});
+});
+
+describe("personName", () => {
+	const t = (text: string, vars?: Record<string, string | number>) => text.replace("{tag}", String(vars?.tag ?? ""));
+
+	it("uses the display name when there is one", () => {
+		expect(personName("usr_0d37e6746f29", "Carol Diaz", t as never)).toBe("Carol Diaz");
+	});
+
+	it("tells unnamed people apart", () => {
+		expect(personName("usr_0d37e6746f29", "", t as never)).toBe("Unnamed member 6f29");
+		expect(personName("usr_501eef4c5d73", undefined, t as never)).toBe("Unnamed member 5d73");
 	});
 });

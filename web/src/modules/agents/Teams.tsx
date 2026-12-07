@@ -444,7 +444,7 @@ export function TeamSetup({ list, onDone }: { list: WorkGroup; onDone(): void })
 		return (
 			<p className="quiet">
 				<button type="button" className="link" onClick={() => setChoosing(true)}>
-					{t("Set up as a work group…")}
+					{t("Add roles and a workflow from a template…")}
 				</button>
 				{choosing && <NewTeamDialog list={list} onClose={() => setChoosing(false)} />}
 			</p>

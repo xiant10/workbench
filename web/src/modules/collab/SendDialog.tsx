@@ -6,7 +6,7 @@ import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar, Dialog, Segmented } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
 import { createItem, findPeople, type Item, type Offer, sendItem } from "./api.ts";
-import { usePeople } from "./usePeople.ts";
+import { personName, usePeople } from "./usePeople.ts";
 
 const UNDO_SECONDS = 5;
 const MAX_DESCRIPTION = 20_000;
@@ -113,9 +113,9 @@ export function SendDialog({ text, item, onClose }: Props) {
 				<ul className="picker">
 					{candidates.map((person) => (
 						<li key={person.user_id}>
-							<button type="button" onClick={() => setTo({ id: person.user_id, name: person.display_name || t("Teammate") })}>
-								<Avatar name={person.display_name || t("Teammate")} size={26} />
-								<span>{person.display_name || t("Teammate")}</span>
+							<button type="button" onClick={() => setTo({ id: person.user_id, name: personName(person.user_id, person.display_name, t) })}>
+								<Avatar name={personName(person.user_id, person.display_name, t)} size={26} />
+								<span>{personName(person.user_id, person.display_name, t)}</span>
 								{person.org_unit_id !== "" && <span className="quiet">{unit(person.org_unit_id)}</span>}
 								<span className="pill">{t(person.agent === true ? "Agent" : "Person")}</span>
 							</button>

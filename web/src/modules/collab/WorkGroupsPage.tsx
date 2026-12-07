@@ -215,10 +215,13 @@ export function WorkGroupPage() {
 					</button>
 				))
 			) : (
-				<span className="avatars" title={item.owners.map(nameOf).join(t(", "))}>
-					{item.owners.map((user) => (
-						<Avatar key={user} name={nameOf(user)} size={22} />
-					))}
+				<span className="owners">
+					<span className="avatars" aria-hidden="true">
+						{item.owners.map((user) => (
+							<Avatar key={user} name={nameOf(user)} size={22} />
+						))}
+					</span>
+					<span className="quiet">{item.owners.map(nameOf).join(t(", "))}</span>
 				</span>
 			)}
 		</ItemRow>
@@ -377,6 +380,13 @@ export function WorkGroupPage() {
 			)}
 			{view === "people" && (
 				<section aria-label={t("People")} className="team-members">
+					{items.isSuccess && (
+						<p className="quiet">
+							{open.length === 0
+								? t("No open tasks.")
+								: t("{open} open: {claimed} claimed, {waiting} waiting to be claimed.", { open: open.length, claimed: open.filter((item) => item.owners.length > 0).length, waiting: open.filter((item) => item.owners.length === 0).length })}
+						</p>
+					)}
 					{[
 						{ key: "people", title: t("People"), group: members.filter((member) => !member.user_id.startsWith("acc_")) },
 						{ key: "agents", title: t("Agent teammates"), group: members.filter((member) => member.user_id.startsWith("acc_")) },
@@ -397,6 +407,7 @@ export function WorkGroupPage() {
 													{member.user_id.startsWith("acc_") && <Bot size={12} className="quiet" aria-label={t("Agent")} />}
 												</span>
 												<MemberFacts user={member.user_id} workflow={workflow} runners={runners} teammates={teammates} />
+												{items.isSuccess && <MemberWork tasks={open.filter((item) => item.owners.includes(member.user_id))} />}
 												{member.source === "org" && <span className="quiet">{t("From a linked unit")}</span>}
 												{isAdmin && teammates.get(member.user_id)?.state === "paused" && (
 													<button type="button" className="ghost small" disabled={resume.isPending} onClick={() => resume.mutate(member.user_id)}>
@@ -424,7 +435,7 @@ export function WorkGroupPage() {
 						))}
 					{isOwner && <PersonPicker label={t("Add member")} placeholder={t("Add a person or agent teammate")} exclude={members.map((member) => member.user_id)} disabled={addMember.isPending} onPick={(user) => addMember.mutate(user)} />}
 					{canLeave && (
-						<p>
+						<p className="team-leave">
 							<button type="button" className="ghost small" disabled={leave.isPending} onClick={() => void askLeave()}>
 								<LogOut size={14} aria-hidden="true" />
 								{t("Leave work group")}
@@ -436,6 +447,24 @@ export function WorkGroupPage() {
 			{editing && list.data !== undefined && <WorkGroupSettings list={list.data} onArchive={() => { setEditing(false); askArchive(); }} onClose={() => setEditing(false)} onSaved={refresh} />}
 			{archiving && list.data !== undefined && <ArchiveWorkGroupDialog list={list.data} onArchive={() => archive.mutateAsync(true)} onClose={() => setArchiving(false)} />}
 		</div>
+	);
+}
+
+/** What a member is working on in this work group: their open tasks, the first two by title. */
+function MemberWork({ tasks }: { tasks: Item[] }) {
+	const { t } = useI18n();
+	const { path } = useWorkspace();
+	if (tasks.length === 0) return <span className="member-work quiet">{t("Nothing claimed")}</span>;
+	return (
+		<span className="member-work">
+			<span className="quiet">{t("Working on")}</span>
+			{tasks.slice(0, 2).map((item) => (
+				<Link key={item.id} to={path(`tasks/${item.id}`)}>
+					{item.title}
+				</Link>
+			))}
+			{tasks.length > 2 && <span className="quiet">{t("and {n} more", { n: tasks.length - 2 })}</span>}
+		</span>
 	);
 }
 

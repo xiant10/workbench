@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar } from "../../lib/ui.tsx";
 import { findPeople } from "./api.ts";
-import { usePeople } from "./usePeople.ts";
+import { personName, usePeople } from "./usePeople.ts";
 
 /** Finds a teammate by name, showing their team, and leaves out anyone in `exclude`. */
 export function PersonPicker({ label, exclude, disabled, placeholder, onPick }: { label: string; exclude: string[]; disabled?: boolean; placeholder?: string; onPick(userId: string): void }) {
@@ -29,8 +29,8 @@ export function PersonPicker({ label, exclude, disabled, placeholder, onPick }: 
 									setOpen(false);
 								}}
 							>
-								<Avatar name={person.display_name || t("Teammate")} size={26} />
-								<span>{person.display_name || t("Teammate")}</span>
+								<Avatar name={personName(person.user_id, person.display_name, t)} size={26} />
+								<span>{personName(person.user_id, person.display_name, t)}</span>
 								{person.org_unit_id !== "" && <span className="quiet">{unit(person.org_unit_id)}</span>}
 								<span className="pill">{t(person.agent === true ? "Agent" : "Person")}</span>
 							</button>

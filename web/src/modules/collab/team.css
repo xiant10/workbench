@@ -79,6 +79,11 @@
 .member-fact.warn { color: var(--warn); background: var(--warn-soft); }
 .member-fact.link { color: var(--text); border: 1px solid var(--line); background: var(--surface); }
 .member-fact.link:hover { border-color: var(--accent); color: var(--accent); }
+/* What a member works on, on a line of its own under their name. */
+.member-work { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.6rem; padding-left: 2.1rem; font-size: 0.82rem; min-width: 0; }
+.member-work a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.team-leave { margin-top: 1.25rem; }
+.owners { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; }
 
 /* The task's stage in place of its status. */
 .stage-field { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; font-size: 0.85rem; }

@@ -15,6 +15,14 @@ export function withNames(body: string, nameOf: (id: string) => string | undefin
 	});
 }
 
+/**
+ * What to call a person: their display name, or for someone with none (an account made without one, or not in the
+ * directory page read here) a stand-in that differs from person to person, so two of them never look the same.
+ */
+export function personName(id: string, displayName: string | undefined, t: ReturnType<typeof useI18n>["t"]): string {
+	return displayName || t("Unnamed member {tag}", { tag: id.replace(/^(usr|acc)_/, "").slice(-4) });
+}
+
 /** Names for the IDs collab returns. It has no lookup by ID, so this reads the directory once a minute. */
 export function usePeople() {
 	const { t } = useI18n();
@@ -24,7 +32,7 @@ export function usePeople() {
 	const name = useCallback(
 		(id: string) => {
 			if (id === me.user_id) return displayName(me);
-			return people.data?.find((person) => person.user_id === id)?.display_name || t("Teammate");
+			return personName(id, people.data?.find((person) => person.user_id === id)?.display_name, t);
 		},
 		[me, people.data, t],
 	);
