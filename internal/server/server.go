@@ -72,6 +72,7 @@ func (s *Server) Handler() http.Handler {
 
 	handle("GET /auth/login", http.HandlerFunc(s.handleLogin))
 	handle("GET /auth/callback", http.HandlerFunc(s.handleCallback))
+	handle("GET /auth/start", http.HandlerFunc(s.handleStart))
 	handle("POST /auth/logout", s.sameOrigin(http.HandlerFunc(s.handleLogout)))
 	handle("GET /auth/session", http.HandlerFunc(s.handleSessionAlive))
 	handle("GET /auth/leave", http.HandlerFunc(s.handleLeave))
@@ -207,9 +208,26 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		slog.Warn("sign-in failed", "error", err)
 		http.Redirect(w, r, "/signed-out?reason=failed", http.StatusFound)
+	case next == "" || next == "/":
+		// Signed in without asking for a page: go where this person starts, which
+		// /auth/start can read now that the session cookie is set.
+		http.Redirect(w, r, "/auth/start", http.StatusFound)
 	default:
 		http.Redirect(w, r, next, http.StatusFound)
 	}
+}
+
+// handleStart sends someone who just signed in to the bare root to their start
+// place in the tenant they signed in to, when that is another app. Anything
+// unread, or Workbench itself, lands on Home: never wrong, only less helpful.
+func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
+	target := "/"
+	if id, err := s.Sessions.Identify(r.Context(), r); err == nil {
+		if start := s.startURL(r, id); start != "" {
+			target = start
+		}
+	}
+	http.Redirect(w, r, target, http.StatusFound)
 }
 
 // handleLogout ends this session, then hands the browser on to end the rest. A
@@ -299,22 +317,72 @@ type meAccess struct {
 	ModuleAdmin []string `json:"module_admin"`
 }
 
+// homes is what the auth service's /v1/me/homes says, for links and the start
+// place only: each place checks every call itself.
+type homes struct {
+	Console struct {
+		URL string `json:"url"`
+	} `json:"console"`
+	Workbench struct {
+		Tenants []struct {
+			ID    string `json:"id"`
+			Start struct {
+				App string `json:"app"`
+				URL string `json:"url"`
+			} `json:"start"`
+		} `json:"tenants"`
+	} `json:"workbench"`
+}
+
+// readHomes reads homes; ok is false on any failure.
+func (s *Server) readHomes(r *http.Request, id session.Identity) (homes, bool) {
+	var h homes
+	status, body, err := s.Auth.Call(r.Context(), http.MethodGet, "/v1/me/homes", id.Access, nil)
+	if err != nil || status != http.StatusOK || json.Unmarshal(body, &h) != nil {
+		return homes{}, false
+	}
+	return h, true
+}
+
 // consoleURL is the console's address, which the auth service gives only to a
 // platform admin. Any failure leaves the link out.
 func (s *Server) consoleURL(r *http.Request, id session.Identity) string {
-	status, body, err := s.Auth.Call(r.Context(), http.MethodGet, "/v1/me/homes", id.Access, nil)
+	h, _ := s.readHomes(r, id)
+	return h.Console.URL
+}
+
+// startURL is the start place in the session's tenant when it is another app,
+// and empty when it is Workbench or can't be read.
+func (s *Server) startURL(r *http.Request, id session.Identity) string {
+	tenant := s.activeTenant(r, id)
+	if tenant == "" {
+		return ""
+	}
+	h, ok := s.readHomes(r, id)
+	if !ok {
+		return ""
+	}
+	for _, t := range h.Workbench.Tenants {
+		if t.ID == tenant && t.Start.App != "" && t.Start.App != "workbench" {
+			return t.Start.URL
+		}
+	}
+	return ""
+}
+
+// activeTenant is the tenant this session signed in to, empty on any failure.
+func (s *Server) activeTenant(r *http.Request, id session.Identity) string {
+	status, body, err := s.Auth.Call(r.Context(), http.MethodGet, "/v1/me", id.Access, nil)
 	if err != nil || status != http.StatusOK {
 		return ""
 	}
-	var homes struct {
-		Console struct {
-			URL string `json:"url"`
-		} `json:"console"`
+	var me struct {
+		ActiveTenant string `json:"active_tenant"`
 	}
-	if json.Unmarshal(body, &homes) != nil {
+	if json.Unmarshal(body, &me) != nil {
 		return ""
 	}
-	return homes.Console.URL
+	return me.ActiveTenant
 }
 
 func (s *Server) meAccess(r *http.Request, id session.Identity) meAccess {

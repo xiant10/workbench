@@ -7,6 +7,7 @@ import { Avatar, Dialog, Empty, Menu, Segmented, Skeleton, useFeedback } from ".
 import { useWorkspace } from "../shell/workspace.ts";
 import { createUnit, deleteUnit, listMembers, listUnits, type Member, type Placement, setPlacements, type Unit, type UnitKind, unitTree, updateUnit } from "./api.ts";
 import { useFailure } from "./members.ts";
+import { StartPage } from "./StartPage.tsx";
 import {
 	activeManager,
 	ancestry,
@@ -156,6 +157,7 @@ export function Organization() {
 
 	return (
 		<section className="admin-section always org">
+			<StartPage />
 			<div className="org-bar">
 				<Segmented<View>
 					label={t("View")}

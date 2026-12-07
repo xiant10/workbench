@@ -285,3 +285,35 @@ func TestPreferencesPassThroughToTheAuthService(t *testing.T) {
 		t.Errorf("save: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestSigningInToTheRootGoesToTheStartPlace(t *testing.T) {
+	// The callback hands a bare-root sign-in to /auth/start, and leaves a page alone.
+	for next, want := range map[string]string{"/": "/auth/start", "": "/auth/start", "/t/ten_a/tasks/1": "/t/ten_a/tasks/1"} {
+		w := httptest.NewRecorder()
+		newServer(t, &fakeSessions{next: next}, "").ServeHTTP(w, httptest.NewRequest("GET", "/auth/callback?code=c&state=s", nil))
+		if got := w.Header().Get("Location"); got != want {
+			t.Errorf("next %q: Location = %q, want %q", next, got, want)
+		}
+	}
+	const me = `{"active_tenant":"ten_a"}`
+	homesWith := func(app, url string) string {
+		return `{"workbench":{"tenants":[{"id":"ten_b","start":{"app":"crm","url":"http://crm/t/ten_b/"}},{"id":"ten_a","start":{"app":"` + app + `","url":"` + url + `"}}]}}`
+	}
+	for name, tc := range map[string]struct {
+		sessions    *fakeSessions
+		status      int
+		homes, want string
+	}{
+		"another app":    {&fakeSessions{}, http.StatusOK, homesWith("crm", "http://crm/t/ten_a/"), "http://crm/t/ten_a/"},
+		"workbench":      {&fakeSessions{}, http.StatusOK, homesWith("workbench", "http://wb/t/ten_a/"), "/"},
+		"auth down":      {&fakeSessions{}, http.StatusServiceUnavailable, "", "/"},
+		"no session":     {&fakeSessions{identify: errors.New("no session")}, http.StatusOK, homesWith("crm", "http://crm/t/ten_a/"), "/"},
+		"other tenant's": {&fakeSessions{}, http.StatusOK, `{"workbench":{"tenants":[{"id":"ten_b","start":{"app":"crm","url":"http://crm/t/ten_b/"}}]}}`, "/"},
+	} {
+		w := httptest.NewRecorder()
+		newServerWithAuth(t, tc.sessions, "", tc.status, me, tc.homes).ServeHTTP(w, httptest.NewRequest("GET", "/auth/start", nil))
+		if got := w.Header().Get("Location"); got != tc.want {
+			t.Errorf("%s: Location = %q, want %q", name, got, tc.want)
+		}
+	}
+}

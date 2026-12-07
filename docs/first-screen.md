@@ -12,7 +12,7 @@ Nov 6, 2026 · Status: steps 1, 2 and 4 built and deployed locally, uncommitted.
 
 Nov 28, 2026: property left the t10 workspace for a project of its own, made from t10-template, which runs Workbench beside it. It stays the worked example of a module with its own app below; nothing in Workbench names it.
 
-Property's Home rows now come from its manifest, because it has its own app, and its setup step is one of those rows. Someone with a role in an app also sees a landing page first if they arrive at `auth-server`. Opening `workbench` still lands on Home.
+Property's Home rows now come from its manifest, because it has its own app, and its setup step is one of those rows. Someone who arrives at `auth-server` goes to their start place, and sees a chooser only when no tenant is settled. Opening `workbench` lands on Home, except right after signing in to its bare address when the start place is another app: then `/auth/start` sends them there. The start place is a person's own choice, else the tenant's Start page (Administration → Organization), else the deployment's `AUTH_DEFAULT_APP`, else Workbench; see section 8 of [`auth-server/docs/sign-in-and-landing.md`](../../auth-server/docs/sign-in-and-landing.md#8-the-start-place). Added Dec 7.
 
 ## Summary
 

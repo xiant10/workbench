@@ -8,7 +8,14 @@ import { announceSignedOut, ApiError, postJSON, request } from "../lib/api.ts";
 export type Role = "member" | "admin";
 export type MemberStatus = "active" | "inactive";
 
-export type Tenant = { id: string; name: string; status: string; require_mfa: boolean };
+/** An app a tenant can start its members in, with both labels because Workbench keeps its own language. */
+export type StartApp = { id: string; label: string; label_zh: string };
+
+/**
+ * `start_app` is where members start after signing in unless they chose: `workbench`, an app's ID, or empty for the
+ * deployment's `default_app`. `start_apps` are the deployment's apps.
+ */
+export type Tenant = { id: string; name: string; status: string; require_mfa: boolean; start_app?: string; default_app?: string; start_apps?: StartApp[] };
 
 export type Member = {
 	user_id: string;
@@ -47,6 +54,7 @@ function send<T>(method: string, path: string, body?: unknown): Promise<T> {
 
 export const getTenant = (tenant: string) => request<Tenant>(base(tenant));
 export const setRequireMFA = (tenant: string, required: boolean) => send<Tenant>("PATCH", base(tenant), { require_mfa: required });
+export const setStartApp = (tenant: string, app: string) => send<Tenant>("PATCH", base(tenant), { start_app: app });
 
 export const listMembers = (tenant: string) => request<{ members: Member[] }>(base(tenant, "members")).then((body) => body.members);
 export const updateMember = (tenant: string, user: string, change: { role?: Role; status?: MemberStatus }) => send<unknown>("PATCH", base(tenant, `members/${encodeURIComponent(user)}`), change);

@@ -158,7 +158,7 @@ The page holds settings, not second copies of pages already in the menu: the Kno
 | Tab | Contents | From |
 | --- | --- | --- |
 | People | Members with their names, role, status, manager and unit. Invitation links, and one-time reset links. Each active member's Roles button gives and takes back business roles | Auth service, through `/api/org/<tenant>/` |
-| Organization | Departments and teams. `collab`'s "Who can see tasks" sits above them | Auth service, and `t10-collab` |
+| Organization | The tenant's Start page (where members start after signing in, shown when the deployment has an app), then departments and teams. `collab`'s "Who can see tasks" sits above them | Auth service, and `t10-collab` |
 | Roles | Business roles: sets of permissions that deployed modules declare, made by hand or from a module's template. Each role edits its name, description, on or off and permissions, sending the revision it opened with. Permissions whose module isn't deployed show apart, kept or cleared by the admin. A role's name grants nothing; only the built-in Admin opens this page | Auth service, through `/api/org/<tenant>/roles` and `permission-catalog` |
 | Agents | Which of the platform's agents this tenant uses, and its default; an agent reached only through its own app, such as a module's own agent, is listed without a switch. Each agent opens its page, `/t/<tenant>/agents/<agent>`: its access, links to its skills and connectors, and **Customize**, where the platform allows it, with Instructions (and the short text for calls), Tools by owning module, Skills, Model and History tabs, a private test chat on the admin's draft, Publish with a reason, Revert and Reset ([`t10-agent-control/docs/tenant-agents.md`](../../t10-agent-control/docs/tenant-agents.md)). Agents working for someone now, each with Stop. Proposed: a reason on each change, the automations that use an agent before it's turned off, and the platform's changes that affect this tenant | `t10-agent-control` as module `agents`, the auth service's grants, and `t10-automations` |
 | Security | Require a second factor. You can't turn it on without one yourself | Auth service |
@@ -447,7 +447,7 @@ web/src/modules/agents/  a tenant's agent settings, from t10-agent-control
 
 | Route | Purpose |
 | --- | --- |
-| `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout` | Code flow with PKCE, and sign-out |
+| `GET /auth/login`, `GET /auth/callback`, `GET /auth/start`, `POST /auth/logout` | Code flow with PKCE, the start place after a sign-in to the bare root, and sign-out |
 | `GET /auth/session` | 204 while the sign-in behind this session stands, 401 once it's ended anywhere. Open pages ask it |
 | `GET /signed-out` | With no reason, on to the sign-in page. With `mfa`, `no_access`, `failed` or `incomplete`, the app's page saying why |
 | `GET /auth/leave`, `GET /auth/account` | On to `auth-server`'s sign-out and account pages |

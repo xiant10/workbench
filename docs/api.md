@@ -26,7 +26,8 @@ The app's own origin, `http://127.0.0.1:8083` in Compose. Use `127.0.0.1`, not `
 | Method and path | Does |
 | --- | --- |
 | `GET /auth/login?next=&reason=&lang=&stepup=` | Start signing in at `auth-server`. A `next` under `/t/<tenant>/` names the tenant. `stepup=1` signs in again with a fresh second factor, replacing this browser's session, for a change `auth-server` only takes with one, such as a partner's |
-| `GET /auth/callback` | Where `auth-server` sends the browser back. Sets the session and goes to `next`, or to `/signed-out?reason=` (`mfa`, `no_access`, `failed`) |
+| `GET /auth/callback` | Where `auth-server` sends the browser back. Sets the session and goes to `next` (through `/auth/start` when `next` is the bare root), or to `/signed-out?reason=` (`mfa`, `no_access`, `failed`) |
+| `GET /auth/start` | After a sign-in to the bare root: the start place in the signed-in tenant (`start` in `auth-server`'s `/v1/me/homes`) when it is another app, else `/` |
 | `POST /auth/logout` | End this session, answering `{redirect}`: the address that ends the person's other web sessions |
 | `GET /auth/session` | `204` while the session lives. Open tabs poll it to notice a sign-out elsewhere |
 | `POST /auth/tenant` | Switch the session's tenant: `{tenant}`, answering `204` |

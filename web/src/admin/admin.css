@@ -136,3 +136,7 @@
 
 /* Administration's tabs, in groups: people, sign-in, agents, then data and the log. */
 .admin .tab-divider { flex: none; align-self: center; width: 1px; height: 1.1rem; margin: 0 0.4rem; background: var(--line); }
+
+/* The tenant's start page sits above the org chart, one row. */
+.admin .start-page { margin-bottom: 0.75rem; }
+.admin .start-page select { flex: none; width: auto; max-width: 100%; }
