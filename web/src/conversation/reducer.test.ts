@@ -212,32 +212,14 @@ describe("temporary progress", () => {
 		expect(run([event({ type: "submission", submissionId: 1, status: "unanswered", reason: "aborted" })], state).progress).toEqual({ 2: "Working on it." });
 	});
 
-	it("tracks live flow execution traces from snapshot and flow.updated events", () => {
-		const trace = {
-			runId: "r1",
-			skillName: "customer-visit-preparation",
-			mode: "deterministic" as const,
-			status: "completed" as const,
-			startedAt: 1000,
-			finishedAt: 1020,
-			durationMs: 20,
-			llmCallsSaved: 3,
-			parallelToolsRun: 6,
-			flow: {
-				id: "customer-visit-preparation",
-				title: "Visit Prep",
-				mode: "deterministic" as const,
-				nodes: [{ id: "start", kind: "start" as const, label: "Start" }],
-				edges: [],
-			},
-			steps: { start: { nodeId: "start", status: "completed" as const, durationMs: 1 } },
-		};
-		const fromEvent = run([event({ type: "flow.updated", trace })]);
-		expect(fromEvent.flow?.skillName).toBe("customer-visit-preparation");
-		expect(fromEvent.flow?.parallelToolsRun).toBe(6);
-
+	it("ignores a skill flow trace from an older agent", () => {
+		const trace = { skill: "weather", mode: "deterministic", status: "completed", startedAt: 1000, steps: [] };
+		const before = run([event({ type: "snapshot", busy: false, inbox: [], tasks: [] })]);
+		const fromEvent = run([event({ type: "flow.updated", trace })], before);
+		expect(fromEvent).not.toHaveProperty("flow");
+		expect(fromEvent.lines).toEqual(before.lines);
 		const fromSnapshot = run([event({ type: "snapshot", busy: false, inbox: [], tasks: [], flow: trace })]);
-		expect(fromSnapshot.flow?.llmCallsSaved).toBe(3);
+		expect(fromSnapshot).not.toHaveProperty("flow");
 	});
 });
 

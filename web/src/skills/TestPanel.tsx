@@ -1,10 +1,9 @@
 import { FlaskConical, Loader2, RotateCcw, Send, Wrench, X } from "lucide-react";
 import { Component, type ReactNode, useEffect, useRef, useState } from "react";
 import { Markdown } from "../conversation/Markdown.tsx";
-import type { FlowRunTrace, TranscriptMessage } from "../lib/agent.ts";
+import type { TranscriptMessage } from "../lib/agent.ts";
 import { newTurnId, rpc } from "../lib/api.ts";
 import { useI18n } from "../lib/i18n.tsx";
-import { WorkflowView } from "../results/WorkflowView.tsx";
 
 const POLL_MS = 1_000;
 /** Longest a test turn is waited for before the panel says it's still going. */
@@ -19,7 +18,6 @@ export function TestPanel({ agent, name, draft, prepare, onClose }: { agent: str
 	const { t, describe } = useI18n();
 	const [sessionId, setSessionId] = useState<string>();
 	const [messages, setMessages] = useState<TranscriptMessage[]>([]);
-	const [trace, setTrace] = useState<FlowRunTrace>();
 	const [input, setInput] = useState("");
 	const [running, setRunning] = useState(false);
 	const [error, setError] = useState<string>();
@@ -36,11 +34,10 @@ export function TestPanel({ agent, name, draft, prepare, onClose }: { agent: str
 	const refresh = async (id: string) => {
 		const [page, details] = await Promise.all([
 			rpc<{ messages: TranscriptMessage[] }>(agent, "session.messages", { limit: 100 }, id),
-			rpc<{ busy: boolean; flow?: FlowRunTrace }>(agent, "session.get", {}, id),
+			rpc<{ busy: boolean }>(agent, "session.get", {}, id),
 		]);
 		// Newest last, as a chat reads.
 		setMessages([...page.messages].sort((a, b) => a.id - b.id));
-		setTrace(details.flow);
 		return details.busy;
 	};
 
@@ -79,7 +76,6 @@ export function TestPanel({ agent, name, draft, prepare, onClose }: { agent: str
 		opened.current = undefined;
 		setSessionId(undefined);
 		setMessages([]);
-		setTrace(undefined);
 		setError(undefined);
 	};
 
@@ -124,12 +120,6 @@ export function TestPanel({ agent, name, draft, prepare, onClose }: { agent: str
 				{error !== undefined && <div className="danger-text">{error}</div>}
 				<div ref={end} />
 			</div>
-			{trace !== undefined && (
-				<details className="skill-test-trace" open>
-					<summary>{t("Workflow run")}</summary>
-					<WorkflowView agent={agent} readOnly trace={trace} />
-				</details>
-			)}
 			<form
 				className="skill-test-input"
 				onSubmit={(e) => {

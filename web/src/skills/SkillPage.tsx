@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check, FilePlus, FileText, FlaskConical, History, Loader2, LockKeyhole, RotateCcw, Save, Trash2, TriangleAlert, Upload, Wrench } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import type { SkillFlow } from "../lib/agent.ts";
 import { request } from "../lib/api.ts";
 import { useI18n } from "../lib/i18n.tsx";
 import { Empty, Skeleton, useFeedback } from "../lib/ui.tsx";
@@ -18,42 +17,38 @@ import {
 	type TenantSkillContent,
 } from "../modules/agents/api.ts";
 import { addFiles, FILE_ACCEPT, usableFilePath } from "./files.ts";
-import { createWorkflowFromTemplate, WorkflowView } from "../results/WorkflowView.tsx";
 import { useMemberName } from "../admin/members.ts";
 import { useWorkspace } from "../shell/workspace.ts";
-import { type CatalogTool, checkFlow, covers, getPolicy, getSkill, getTenantSkills, kindOf, listSkills, listTools, policyFor } from "./api.ts";
+import { type CatalogTool, covers, getPolicy, getSkill, getTenantSkills, kindOf, listSkills, listTools, policyFor } from "./api.ts";
 import type { NewSkill } from "./SkillsPage.tsx";
 import { TestPanel, TestPanelBoundary } from "./TestPanel.tsx";
 import "./skills.css";
 
-type Tab = "overview" | "instructions" | "files" | "tools" | "workflow" | "history";
+type Tab = "overview" | "instructions" | "files" | "tools" | "history";
 
 const TABS: Record<Tab, string> = {
 	overview: "Overview",
 	instructions: "Instructions",
 	files: "Files",
 	tools: "Tools",
-	workflow: "Workflow",
 	history: "History",
 };
 
-/** Everything one publish sends. An override uses only `flow`. */
-type Draft = { description: string; body: string; keywords: string[]; tools: string[]; files: Record<string, string>; flow?: SkillFlow };
+/** Everything one publish sends. */
+type Draft = { description: string; body: string; keywords: string[]; tools: string[]; files: Record<string, string> };
 
 const sameDraft = (a: Draft, b: Draft) => JSON.stringify(a) === JSON.stringify(b);
 
 /** How long typing pauses before the draft is saved. */
 const AUTOSAVE_MS = 800;
 
-/** What a version or a draft holds for a skill of this kind. Publishing adds the workflow's tools and checks the flow. */
-function contentOf(draft: Draft, kind: "override" | "custom"): TenantSkillContent {
-	if (kind === "override") return draft.flow === undefined ? {} : { flow: draft.flow };
+/** What a version or a draft holds. */
+function contentOf(draft: Draft): TenantSkillContent {
 	return {
 		description: draft.description,
 		body: draft.body,
 		tools: draft.tools,
 		keywords: draft.keywords,
-		...(draft.flow === undefined ? {} : { flow: draft.flow }),
 		...(Object.keys(draft.files).length === 0 ? {} : { files: draft.files }),
 	};
 }
@@ -66,14 +61,7 @@ function fromContent(content: TenantSkillContent, over: Draft): Draft {
 		keywords: content.keywords ?? over.keywords,
 		tools: content.tools ?? over.tools,
 		files: content.files ?? over.files,
-		...(content.flow === undefined ? (over.flow === undefined ? {} : { flow: over.flow }) : { flow: content.flow }),
 	};
-}
-
-/** The tools a flow's steps call, which a custom skill must list. */
-function flowTools(flow: SkillFlow | undefined): string[] {
-	if (flow === undefined) return [];
-	return [...new Set(flow.nodes.flatMap((node) => [...(node.tools ?? []), ...(node.call?.tool ? [node.call.tool] : []), ...(node.parallel ?? []).map((call) => call.tool)]))];
 }
 
 /** `/t/<tenant>/skills/<agent>/<name>`: one skill's tabs, all editing one draft that Publish sends as one version. */
@@ -113,14 +101,14 @@ export function SkillPage() {
 	const serverDraft = { ...drafts, data: drafts.isSuccess ? (drafts.data.find((d) => d.name === name) ?? null) : undefined };
 	const missing =
 		(listed.data === null || listed.isError) && records.isSuccess && record === undefined && newSkill === undefined && (serverDraft.isError || serverDraft.data === null);
-	const kind = record?.kind ?? serverDraft.data?.kind ?? (listed.data == null ? "custom" : kindOf(listed.data, record));
+	const kind = record !== undefined || serverDraft.data || listed.data == null ? "custom" : kindOf(listed.data, record);
 
 	// What the editor starts from: the tenant's version when there is one, or what the agent has.
 	const base = useMemo<Draft | undefined>(() => {
 		if (kind === "custom") {
 			const content = record?.content;
 			if (content !== undefined) {
-				return { description: content.description ?? "", body: content.body ?? "", keywords: content.keywords ?? [], tools: content.tools ?? [], files: content.files ?? {}, ...(content.flow === undefined ? {} : { flow: content.flow }) };
+				return { description: content.description ?? "", body: content.body ?? "", keywords: content.keywords ?? [], tools: content.tools ?? [], files: content.files ?? {} };
 			}
 			if (newSkill !== undefined) return { description: newSkill.description, body: newSkill.body, keywords: newSkill.keywords, tools: [], files: newSkill.files };
 			// A skill that so far is only your draft.
@@ -128,8 +116,7 @@ export function SkillPage() {
 			return undefined;
 		}
 		if (skill.data === undefined) return undefined;
-		const flow = record?.state === "published" ? record.content.flow : skill.data.flow;
-		return { description: skill.data.description, body: skill.data.body, keywords: skill.data.keywords, tools: skill.data.tools, files: {}, ...(flow === undefined ? {} : { flow }) };
+		return { description: skill.data.description, body: skill.data.body, keywords: skill.data.keywords, tools: skill.data.tools, files: {} };
 	}, [kind, record, newSkill, skill.data, serverDraft.data]);
 	const draft = edited ?? base;
 	const dirty = edited !== undefined && base !== undefined && !sameDraft(edited, base);
@@ -143,19 +130,18 @@ export function SkillPage() {
 		setRestored(true);
 	}, [restored, serverDraft.isSuccess, serverDraft.data, base]);
 
-	const draftKind = kind === "custom" ? "custom" : "override";
 	const saveDraft = useCallback(
 		async (next: Draft) => {
 			setSaving("saving");
 			try {
-				const saved = await putSkillDraft(agent, name, { kind: draftKind, content: contentOf(next, draftKind), base_version: record?.version ?? 0 });
+				const saved = await putSkillDraft(agent, name, { kind: "custom", content: contentOf(next), base_version: record?.version ?? 0 });
 				setProblems((saved.problems ?? []).map((problem) => problem.text));
 				setSaving("saved");
 			} catch {
 				setSaving("failed");
 			}
 		},
-		[agent, name, draftKind, record?.version],
+		[agent, name, record?.version],
 	);
 
 	// Edits save as your draft once typing pauses; undoing every edit discards it.
@@ -215,18 +201,9 @@ export function SkillPage() {
 	const publish = async (from: Draft, reason?: string) => {
 		setBusy(true);
 		try {
-			let content;
-			if (kind === "custom") {
-				const tools = [...new Set([...from.tools, ...flowTools(from.flow)])];
-				const flow = from.flow === undefined ? undefined : (await checkFlow(agent, name, from.flow, tools)).flow;
-				content = contentOf({ ...from, description: from.description.trim() || name, tools, ...(flow === undefined ? {} : { flow }) }, "custom");
-			} else {
-				if (from.flow === undefined) throw new Error(t("Only a workflow can be customized on a built-in skill."));
-				content = { flow: (await checkFlow(agent, name, from.flow)).flow };
-			}
 			const { skill: published } = await putTenantSkill(agent, name, {
-				kind: kind === "custom" ? "custom" : "override",
-				content,
+				kind: "custom",
+				content: contentOf({ ...from, description: from.description.trim() || name }),
 				version: record?.version ?? 0,
 				...(reason === undefined ? {} : { reason }),
 			});
@@ -248,10 +225,10 @@ export function SkillPage() {
 	const turnOff = async () => {
 		if (record === undefined) return;
 		const ok = await confirm({
-			title: kind === "override" ? t("Restore the built-in workflow?") : t("Turn this skill off?"),
+			title: t("Turn this skill off?"),
 			body: t("The agent stops using this tenant's version on the next turn. Its history is kept, and publishing turns it on again."),
-			action: kind === "override" ? t("Restore built-in") : t("Turn off"),
-			danger: kind !== "override",
+			action: t("Turn off"),
+			danger: true,
 		});
 		if (!ok) return;
 		setBusy(true);
@@ -307,9 +284,9 @@ export function SkillPage() {
 	};
 	const staleDraft = serverDraft.data && record !== undefined && serverDraft.data.base_version < record.version && dirty;
 
-	const kindLabel = kind === "builtin" ? t("Built-in") : kind === "override" ? t("Customized") : t("Ours");
-	const stateLabel = record === undefined ? (kind === "custom" ? t("Not published") : undefined) : record.state === "published" ? t("v{version} live", { version: record.version }) : kind === "override" ? t("Built-in in use") : t("Off");
-	const tabs: Tab[] = ["overview", "instructions", "files", "tools", "workflow", "history"];
+	const kindLabel = kind === "builtin" ? t("Built-in") : t("Ours");
+	const stateLabel = record === undefined ? (kind === "custom" ? t("Not published") : undefined) : record.state === "published" ? t("v{version} live", { version: record.version }) : t("Off");
+	const tabs: Tab[] = ["overview", "instructions", "files", "tools", "history"];
 
 	return (
 		<div className={testing ? "skill-layout testing" : "skill-layout"}>
@@ -354,26 +331,29 @@ export function SkillPage() {
 					{record?.state === "published" && (
 						<button type="button" className="ghost small" disabled={busy} onClick={() => void turnOff()} data-testid="skill-turn-off">
 							<RotateCcw size={13} aria-hidden="true" />
-							{kind === "override" ? t("Restore built-in") : t("Turn off")}
+							{t("Turn off")}
 						</button>
 					)}
-					<button
-						type="button"
-						className="primary small"
-						disabled={busy || (!dirty && !(kind === "custom" && record === undefined) && !(record?.state === "disabled" && kind === "custom"))}
-						onClick={() => void publish(draft)}
-						data-testid="skill-publish"
-					>
-						{busy ? <Loader2 size={13} className="spin" aria-hidden="true" /> : <Save size={13} aria-hidden="true" />}
-						{t("Publish")}
-					</button>
+					{editable && (
+						<button
+							type="button"
+							className="primary small"
+							disabled={busy || (!dirty && record !== undefined && record.state !== "disabled")}
+							onClick={() => void publish(draft)}
+							data-testid="skill-publish"
+						>
+							{busy ? <Loader2 size={13} className="spin" aria-hidden="true" /> : <Save size={13} aria-hidden="true" />}
+							{t("Publish")}
+						</button>
+					)}
 				</div>
 			</header>
-			{kind !== "custom" && (
-				<p className="quiet">
-					{kind === "builtin"
-						? t("This skill comes with the agent. You can customize its workflow for this tenant; its instructions, files and tools stay the platform's.")
-						: t("This tenant has its own workflow for this built-in skill. Restore built-in goes back to the platform's.")}
+			{!editable && (
+				<p className="quiet" data-testid="skill-builtin-note">
+					{t("This skill comes with the agent, and its instructions, files and tools are the platform's. To turn it off for this tenant, use the agent's Customize page.")}{" "}
+					<Link to={path(`agents/${encodeURIComponent(agent)}`)} data-testid="skill-customize-link">
+						{t("Customize the agent")}
+					</Link>
 				</p>
 			)}
 			{staleDraft && (
@@ -405,7 +385,6 @@ export function SkillPage() {
 				{tab === "instructions" && <InstructionsTab draft={draft} editable={editable} onChange={change} />}
 				{tab === "files" && <FilesTab draft={draft} editable={editable} builtinFiles={skill.data?.files ?? []} onChange={change} isZh={isZh} />}
 				{tab === "tools" && <ToolsTab agent={agent} draft={draft} editable={editable} onChange={change} />}
-				{tab === "workflow" && <WorkflowTab agent={agent} name={name} draft={draft} editable kind={kind} onChange={change} />}
 				{tab === "history" && (
 					<HistoryTab
 						versions={history.data?.versions ?? []}
@@ -416,7 +395,7 @@ export function SkillPage() {
 						onRestore={(version) => {
 							const c = version.content;
 							void publish(
-								{ description: c.description ?? "", body: c.body ?? "", keywords: c.keywords ?? [], tools: c.tools ?? [], files: c.files ?? {}, ...(c.flow === undefined ? {} : { flow: c.flow }) },
+								{ description: c.description ?? "", body: c.body ?? "", keywords: c.keywords ?? [], tools: c.tools ?? [], files: c.files ?? {} },
 								t("Restored version {version}", { version: version.version }),
 							);
 						}}
@@ -617,7 +596,6 @@ function ToolsTab({ agent, draft, editable, onChange }: { agent: string; draft: 
 	const tools = useQuery({ queryKey: ["agent-tools", agent], queryFn: () => listTools(agent), retry: false, staleTime: 60_000 });
 	const policy = useQuery({ queryKey: ["agent-policy"], queryFn: getPolicy, retry: false, staleTime: 60_000 });
 	const rules = policy.data?.policy.rules ?? [];
-	const used = new Set(flowTools(draft.flow));
 	const byServer = new Map<string, CatalogTool[]>();
 	for (const tool of tools.data ?? []) byServer.set(tool.server, [...(byServer.get(tool.server) ?? []), tool]);
 	if (tools.isPending) return <Skeleton rows={4} />;
@@ -649,14 +627,13 @@ function ToolsTab({ agent, draft, editable, onChange }: { agent: string; draft: 
 						{list.map((tool) => {
 							const exact = `${server}:${tool.tool}`;
 							const on = covers(draft.tools, tool);
-							const inFlow = used.has(tool.name) || used.has(exact);
 							const rule = policyFor(rules, agent, tool);
 							return (
 								<label key={tool.name} className="skill-tool">
 									<input
 										type="checkbox"
-										checked={on || inFlow}
-										disabled={!editable || allOn || inFlow || (on && !draft.tools.includes(exact))}
+										checked={on}
+										disabled={!editable || allOn || (on && !draft.tools.includes(exact))}
 										onChange={(e) => toggle(exact, e.target.checked)}
 										data-testid={`skill-tool-${tool.name}`}
 									/>
@@ -664,7 +641,6 @@ function ToolsTab({ agent, draft, editable, onChange }: { agent: string; draft: 
 										<code>{tool.tool}</code>
 										<span className="quiet">{tool.description}</span>
 									</span>
-									{inFlow && <span className="skills-badge">{t("Used by the workflow")}</span>}
 									<span className={`skills-badge policy-${rule.effect}`}>
 										{rule.effect === "deny" ? t("Blocked by policy") : rule.effect === "approve" ? t("Needs approval") : t("Allowed")}
 										{rule.partial && ` · ${t("some runs")}`}
@@ -679,56 +655,6 @@ function ToolsTab({ agent, draft, editable, onChange }: { agent: string; draft: 
 	);
 }
 
-function WorkflowTab({ agent, name, draft, kind, onChange }: { agent: string; name: string; draft: Draft; editable: boolean; kind: string; onChange(next: Partial<Draft>): void }) {
-	const { t } = useI18n();
-	if (draft.flow === undefined) {
-		const start = (template: "minimal" | "parallel" | "branching") =>
-			onChange({
-				flow: createWorkflowFromTemplate({
-					id: name,
-					title: name,
-					mode: "guided",
-					triggerKeywords: draft.keywords,
-					template,
-					...(draft.tools[0] === undefined || draft.tools[0].includes("*") ? {} : { defaultTool: draft.tools[0].replace(":", "_") }),
-				}),
-			});
-		return (
-			<div className="skill-no-flow">
-				<Empty icon={History} title={t("No workflow: the agent decides the steps from the instructions.")}>
-					{kind === "custom" && (
-						<div className="dialog-actions">
-							<button type="button" className="ghost small" onClick={() => start("minimal")} data-testid="skill-add-workflow">
-								{t("Add a simple workflow")}
-							</button>
-							<button type="button" className="ghost small" onClick={() => start("parallel")}>
-								{t("Look things up at the same time")}
-							</button>
-							<button type="button" className="ghost small" onClick={() => start("branching")}>
-								{t("Branch on the answer")}
-							</button>
-						</div>
-					)}
-				</Empty>
-			</div>
-		);
-	}
-	return (
-		<div className="skill-flow">
-			{kind === "builtin" && <p className="quiet">{t("Changing this workflow and publishing makes this tenant's own copy of it.")}</p>}
-			{kind === "custom" && (
-				<div className="skills-toolbar">
-					<span className="quiet">{t("A workflow fixes the steps; without one the agent decides them.")}</span>
-					<button type="button" className="ghost small" onClick={() => onChange({ flow: undefined })}>
-						{t("Remove workflow")}
-					</button>
-				</div>
-			)}
-			<WorkflowView agent={agent} embedded={{ flow: draft.flow, onChange: (flow) => onChange({ flow }) }} />
-		</div>
-	);
-}
-
 /** What a version changed from the one before it, in words. */
 function changes(version: SkillVersion, previous: SkillVersion | undefined, t: (text: string) => string): string {
 	if (previous === undefined) return t("First version");
@@ -738,7 +664,6 @@ function changes(version: SkillVersion, previous: SkillVersion | undefined, t: (
 		["files", "Files"],
 		["tools", "Tools"],
 		["keywords", "Trigger words"],
-		["flow", "Workflow"],
 	];
 	const changed = fields.filter(([key]) => JSON.stringify(version.content[key] ?? null) !== JSON.stringify(previous.content[key] ?? null)).map(([, label]) => t(label));
 	return changed.length === 0 ? t("No change") : changed.join(", ");

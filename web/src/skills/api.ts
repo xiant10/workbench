@@ -1,8 +1,8 @@
-import type { SkillEntry, SkillFlow } from "../lib/agent.ts";
+import type { SkillEntry } from "../lib/agent.ts";
 import { rpc } from "../lib/api.ts";
 import { getPolicy, getTenantSkills, type PolicyRule, type TenantSkill, type TenantSkillContent } from "../modules/agents/api.ts";
 
-/** One skill as the agent shows it to this tenant, for the editor: built-in, customized or the tenant's own. */
+/** One skill as the agent shows it to this tenant, for the editor: built-in or the tenant's own. */
 export type AgentSkill = {
 	name: string;
 	description: string;
@@ -11,7 +11,6 @@ export type AgentSkill = {
 	body: string;
 	/** Names of the files `load_skill` can read. */
 	files: string[];
-	flow?: SkillFlow;
 	source?: SkillEntry["source"];
 };
 
@@ -21,22 +20,20 @@ export type AgentSkill = {
  */
 export type CatalogTool = { name: string; server: string; tool: string; description: string; owner?: string | null };
 
-/** skills.list's answer as it is: Home and the trace view cache it under the same key, `["skills", agent]`. */
+/** skills.list's answer as it is: Home caches it under the same key, `["skills", agent]`. */
 export const listSkills = (agent: string) => rpc<{ skills: SkillEntry[] }>(agent, "skills.list");
 export const getSkill = (agent: string, name: string) => rpc<{ skill: AgentSkill }>(agent, "skills.get", { skill: name }).then((body) => body.skill);
 export const listTools = (agent: string) => rpc<{ tools: CatalogTool[] }>(agent, "skills.tools").then((body) => body.tools);
-export const checkFlow = (agent: string, name: string, flow: SkillFlow, tools?: string[]) =>
-	rpc<{ flow: SkillFlow; tools: string[] }>(agent, "skills.checkFlow", { skill: name, flow, ...(tools === undefined ? {} : { tools }) });
 
 export { getPolicy, getTenantSkills, type TenantSkill, type TenantSkillContent };
 
 /** What kind a skill is to this tenant. */
-export type SkillKind = "builtin" | "override" | "custom";
+export type SkillKind = "builtin" | "custom";
 
 export function kindOf(listed: SkillEntry | undefined, record: TenantSkill | undefined): SkillKind {
-	if (record !== undefined) return record.kind;
-	if (listed?.source !== undefined) return listed.source.kind;
-	return "builtin";
+	if (record !== undefined) return "custom";
+	// An older agent could still name a tenant's change to a built-in skill, which is the built-in to this page.
+	return listed?.source?.kind === "custom" ? "custom" : "builtin";
 }
 
 const glob = (pattern: string, value: string) =>

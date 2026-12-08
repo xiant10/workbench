@@ -15,7 +15,7 @@ const NAME = /^[a-z][a-z0-9_-]*$/;
 /** What a new skill starts as, handed to its page before anything is published. */
 export type NewSkill = SkillText & { keywords: string[] };
 
-const KIND_LABELS: Record<SkillKind, string> = { builtin: "Built-in", override: "Customized", custom: "Ours" };
+const KIND_LABELS: Record<SkillKind, string> = { builtin: "Built-in", custom: "Ours" };
 
 /** The agent picker the skill pages share. */
 export function AgentPicker({ agent, onChange }: { agent: string; onChange(agent: string): void }) {
@@ -43,7 +43,7 @@ export function AgentPicker({ agent, onChange }: { agent: string; onChange(agent
 	);
 }
 
-/** Every skill an agent has for this tenant, built-in, customized or the tenant's own, with what state each is in. */
+/** Every skill an agent has for this tenant, built-in or the tenant's own, with what state each is in. */
 export function SkillsLibrary({ agent, onAgent }: { agent: string; onAgent(agent: string): void }) {
 	const { t, ago, language } = useI18n();
 	const { path } = useWorkspace();
@@ -65,7 +65,7 @@ export function SkillsLibrary({ agent, onAgent }: { agent: string; onAgent(agent
 			const skill = gone && agentSkill?.source?.kind === "custom" ? undefined : agentSkill;
 			const record = records.data?.find((r) => r.name === name);
 			const draft = drafts.data?.find((d) => d.name === name);
-			const kind = record === undefined && skill === undefined ? (draft?.kind ?? "custom") : gone ? "builtin" : kindOf(skill, record);
+			const kind: SkillKind = record === undefined && skill === undefined ? "custom" : gone ? "builtin" : kindOf(skill, record);
 			return { name, skill, record, draft, kind };
 		})
 		.filter((row) => row.skill !== undefined || row.record !== undefined || row.draft !== undefined)
@@ -105,8 +105,7 @@ export function SkillsLibrary({ agent, onAgent }: { agent: string; onAgent(agent
 			{rows.length > 0 && (
 				<ul className="skills-list">
 					{rows.map(({ name, skill, record, draft, kind }) => {
-						// A turned-off override leaves the built-in working, which "Off" would hide.
-						const state = record === undefined ? undefined : record.state === "published" ? t("Live") : kind === "override" ? t("Built-in in use") : t("Off");
+						const state = record === undefined ? undefined : record.state === "published" ? t("Live") : t("Off");
 						return (
 							<li key={name}>
 								<button type="button" className="skills-row" onClick={() => open(name)} data-testid={`skill-row-${name}`}>
@@ -189,7 +188,7 @@ export function SkillsPage() {
 			<header className="page-head">
 				<h1>{t("Skills")}</h1>
 			</header>
-			<p className="quiet">{t("Instructions, files and workflows the agent uses. A change reaches everyone in this tenant on their next turn.")}</p>
+			<p className="quiet">{t("Instructions, files and tools the agent uses. A change reaches everyone in this tenant on their next turn.")}</p>
 			<SkillsLibrary agent={agent} onAgent={setAgent} />
 		</div>
 	);

@@ -247,8 +247,6 @@ export function App() {
 				{moduleRoutes.map(({ path, element }) => (
 					<Route key={path} path={path} element={element} />
 				))}
-				{/* The Workflows page became Skills, with each skill's workflow on its own tab. */}
-				<Route path="workflows" element={<Navigate to="../skills" replace />} />
 				<Route path=":module/*" element={<ModuleRedirect />} />
 				{/* Profile became the account page, which every app shares. */}
 				<Route path="profile" element={<ToAccount />} />
@@ -257,7 +255,6 @@ export function App() {
 			</Route>
 			{/* The auth service's /admin sends tenant admins here, before it knows the tenant. */}
 			<Route path="/admin" element={<Root page="admin" />} />
-			<Route path="/workflows" element={<Root page="skills" />} />
 			<Route path="/skills" element={<Root page="skills" />} />
 			<Route path="*" element={<Navigate to="/" replace />} />
 		</Routes>

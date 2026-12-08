@@ -1,4 +1,4 @@
-import { ArrowDown, Bot, Check, ChevronRight, CirclePlay, FileText, GitBranch, type LucideIcon, Pencil, RotateCcw, Share2, Sparkles, ThumbsDown, ThumbsUp, Trash2, Volume2, Zap } from "lucide-react";
+import { ArrowDown, Bot, Check, ChevronRight, CirclePlay, FileText, type LucideIcon, Pencil, RotateCcw, Share2, Sparkles, ThumbsDown, ThumbsUp, Trash2, Volume2 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../lib/i18n.tsx";
 import { CopyButton, Logo } from "../lib/ui.tsx";
@@ -9,7 +9,6 @@ import { MessageImages } from "./Images.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { imageURLs } from "./sentImages.ts";
 import type { ConversationState, Line, Pending } from "./reducer.ts";
-import type { FlowRunTrace, SessionDetails } from "../lib/agent.ts";
 
 type Props = {
 	/** Whose session this is, for reading its pictures back. */
@@ -17,9 +16,7 @@ type Props = {
 	sessionId?: string;
 	state: ConversationState;
 	agentName?: string;
-	details?: SessionDetails;
 	onOpenOutput(output: Output): void;
-	onOpenWorkflow?(): void;
 	/** Absent when tasks aren't available here. */
 	resultAction?: { label: string; icon: LucideIcon; run(text: string): void };
 	onRegenerate?(): void;
@@ -239,8 +236,6 @@ function AgentHeader({
 	hasTools,
 	isExpanded,
 	onToggle,
-	flow,
-	onOpenWorkflow,
 	note,
 }: {
 	name: string;
@@ -251,11 +246,8 @@ function AgentHeader({
 	hasTools?: boolean;
 	isExpanded?: boolean;
 	onToggle?(): void;
-	flow?: FlowRunTrace;
-	onOpenWorkflow?(): void;
 }) {
-	const { t, language } = useI18n();
-	const isZh = language === "zh";
+	const { t } = useI18n();
 	return (
 		<div className="agent-header">
 			<span className="agent-mark">
@@ -282,26 +274,6 @@ function AgentHeader({
 					)
 				)}
 				{note !== undefined && note !== "" && <span className="agent-header-note">{note}</span>}
-				{flow !== undefined && onOpenWorkflow !== undefined && (
-					<button
-						type="button"
-						className={`agent-flow-chip ${flow.mode}`}
-						onClick={onOpenWorkflow}
-						title={isZh ? "查看可视化执行工作流" : "View visual workflow trace"}
-					>
-						{flow.mode === "deterministic" ? <Zap size={12} aria-hidden="true" /> : <GitBranch size={12} aria-hidden="true" />}
-						<span>
-							{isZh
-								? (flow.titleZh ?? flow.flow?.titleZh ?? flow.title ?? flow.flow?.title ?? flow.skill ?? "工作流")
-								: (flow.title ?? flow.flow?.title ?? flow.skill ?? "Workflow")}
-							{(flow.parallelToolsRun ?? 0) > 0
-								? isZh
-									? ` · ${flow.parallelToolsRun} 并发`
-									: ` · ${flow.parallelToolsRun} parallel`
-								: ""}
-						</span>
-					</button>
-				)}
 			</div>
 		</div>
 	);
@@ -619,7 +591,7 @@ function LineView({
 	}
 }
 
-export function Transcript({ agent, sessionId = "", state, agentName = "Pi Assistant", details, onOpenOutput, onOpenWorkflow, resultAction, onRegenerate, onRetry, onDiscard, onLoadEarlier, spoken = "", interim = "" }: Props) {
+export function Transcript({ agent, sessionId = "", state, agentName = "Pi Assistant", onOpenOutput, resultAction, onRegenerate, onRetry, onDiscard, onLoadEarlier, spoken = "", interim = "" }: Props) {
 	const { t, language } = useI18n();
 	const { isAdmin } = useWorkspace();
 	const scroller = useRef<HTMLDivElement>(null);
@@ -777,8 +749,6 @@ export function Transcript({ agent, sessionId = "", state, agentName = "Pi Assis
 										isExpanded={isTurnExpanded}
 										onToggle={() => setExpandedTurns((prev) => ({ ...prev, [turnKey]: !prev[turnKey] }))}
 										{...(isCurrentTurn && state.busy ? { note: progressText } : {})}
-										{...(isCurrentTurn && (state.flow ?? details?.flow) !== undefined ? { flow: state.flow ?? details?.flow } : {})}
-										{...(onOpenWorkflow === undefined ? {} : { onOpenWorkflow })}
 									/>
 								)}
 								<LineView
@@ -828,8 +798,6 @@ export function Transcript({ agent, sessionId = "", state, agentName = "Pi Assis
 							duration={state.busy ? elapsedSec : undefined}
 							isBusy={state.busy}
 							note={progressText}
-							{...((state.flow ?? details?.flow) !== undefined ? { flow: state.flow ?? details?.flow } : {})}
-							{...(onOpenWorkflow === undefined ? {} : { onOpenWorkflow })}
 						/>
 					)}
 					{state.thinking !== "" && (

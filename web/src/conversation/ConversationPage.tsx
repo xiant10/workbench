@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Archive, CircleAlert, GitBranch, MessageSquareDashed, MessageSquareOff, PanelRight, Trash2 } from "lucide-react";
+import { Archive, CircleAlert, MessageSquareDashed, MessageSquareOff, PanelRight, Trash2 } from "lucide-react";
 import { signIn } from "../kit/session.ts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -114,7 +114,6 @@ function Conversation({ sessionId }: { sessionId: string }) {
 			(error: Error) => toast(describe(error)),
 		);
 	};
-	const activeFlow = state.flow ?? info.data?.flow;
 	const resultCount = outputs.length + state.tasks.length;
 	// An empty pane only takes room from the reply, so it waits until there's something in it.
 	const resultsOpen = resultsChoice ?? (resultCount > 0 && wide);
@@ -143,25 +142,6 @@ function Conversation({ sessionId }: { sessionId: string }) {
 					<h1>{title}</h1>
 					{session !== undefined && modules.map(({ id, SessionChip }) => SessionChip !== undefined && <SessionChip key={id} session={session} />)}
 					<span className="spacer" />
-					<button
-						type="button"
-						className={`ghost${resultsOpen && tab === "workflow" ? " active" : ""}`}
-						onClick={() => {
-							if (resultsOpen && tab === "workflow") {
-								setResultsOpen(false);
-							} else {
-								setTab("workflow");
-								setResultsOpen(true);
-							}
-						}}
-						aria-label={t("Workflow")}
-					>
-						<GitBranch size={15} aria-hidden="true" />
-						<span className="label">{t("Workflow")}</span>
-						{activeFlow !== undefined && (
-							<span className="badge">{activeFlow.mode === "deterministic" ? "⚡" : "●"}</span>
-						)}
-					</button>
 					<button ref={resultsTrigger} type="button" className="ghost" onClick={() => setResultsOpen(!resultsOpen)} aria-label={t("Results")} aria-expanded={resultsOpen}>
 						<PanelRight size={15} aria-hidden="true" />
 						<span className="label">{t("Results")}</span>
@@ -183,16 +163,11 @@ function Conversation({ sessionId }: { sessionId: string }) {
 					sessionId={sessionId}
 					state={state}
 					agentName={agentName}
-					details={info.data}
 					spoken={spoken}
 					interim={call.interim}
 					onOpenOutput={(output) => {
 						setSelected(output);
 						setTab("outputs");
-						setResultsOpen(true);
-					}}
-					onOpenWorkflow={() => {
-						setTab("workflow");
 						setResultsOpen(true);
 					}}
 					{...sendResult}
@@ -249,7 +224,6 @@ function Conversation({ sessionId }: { sessionId: string }) {
 			</div>
 			{resultsOpen && (
 				<ResultsPanel
-					agent={agent}
 					state={state}
 					outputs={outputs}
 					{...(selected === undefined ? {} : { selected })}

@@ -1,4 +1,3 @@
-import type { SkillFlow } from "../../lib/agent.ts";
 import { postJSON, request, rpc } from "../../lib/api.ts";
 
 /**
@@ -125,13 +124,12 @@ export const listApprovals = () => request<{ approvals: Approval[] }>("/api/modu
 
 export const decideApproval = (id: string, grant: boolean) => postJSON<Approval>(`/api/modules/agents/approvals/${encodeURIComponent(id)}`, { grant });
 
-/** What a tenant skill version holds: an override has only its flow. */
+/** What a tenant skill version holds. */
 export type TenantSkillContent = {
 	description?: string;
 	body?: string;
 	tools?: string[];
 	keywords?: string[];
-	flow?: SkillFlow;
 	/** A custom skill's reference files by relative path, read by the agent with load_skill. */
 	files?: Record<string, string>;
 };
@@ -140,7 +138,8 @@ export type TenantSkillContent = {
 export type TenantSkill = {
 	agent: string;
 	name: string;
-	kind: "override" | "custom";
+	/** Tenant skills are the tenant's own; control takes no other kind. */
+	kind: "custom";
 	state: "published" | "disabled";
 	version: number;
 	digest: string;
@@ -161,7 +160,7 @@ export const getTenantSkills = (agent: string) =>
 export const putTenantSkill = (agent: string, name: string, body: { kind: TenantSkill["kind"]; content: TenantSkillContent; version: number; reason?: string }) =>
 	request<{ skill: TenantSkill }>(skillPath(agent, name), { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
-/** Turn a skill off: an override's built-in workflow comes back. */
+/** Turn a skill off: agents stop using it until it's published again. */
 export const disableTenantSkill = (agent: string, name: string, version: number) =>
 	request<{ skill: TenantSkill }>(`${skillPath(agent, name)}?version=${version}`, { method: "DELETE" });
 

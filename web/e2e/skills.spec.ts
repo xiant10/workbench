@@ -15,7 +15,7 @@ async function login(page: Page, user: string) {
 	await page.waitForURL(/\/t\//);
 }
 
-type Listed = { name: string; flow?: { title: string; triggerKeywords?: string[] }; source?: { kind: string; version: number } };
+type Listed = { name: string; source?: { kind: string; version: number } };
 
 /** skills.list as the signed-in user. */
 function skills(page: Page): Promise<Listed[]> {
@@ -46,54 +46,31 @@ async function openSkills(page: Page) {
 	await page.getByTestId(`skills-agent-${AGENT}`).click().catch(() => undefined);
 }
 
-test("customizing a built-in workflow reaches this tenant only, and Restore built-in undoes it", async ({ browser }) => {
+test("a built-in skill is read only, and control takes no override or workflow", async ({ browser }) => {
 	test.setTimeout(120_000);
 	const acme = await (await browser.newContext()).newPage();
 	await login(acme, "sample-acme-admin");
-	// Start from the built-in, turning off what an earlier failed run left.
-	const before = await call(acme, "GET", `/api/modules/agents/admin/skills?agent=${AGENT}`);
-	const left = (before.body.skills as { name: string; state: string; version: number }[]).find((s) => s.name === SKILL && s.state === "published");
-	if (left !== undefined) {
-		expect((await call(acme, "DELETE", `/api/modules/agents/admin/skills/${AGENT}/${SKILL}?version=${left.version}`)).status).toBe(200);
-		await expect.poll(async () => (await weatherOn(acme))?.source, { timeout: 15_000 }).toBeUndefined();
-	}
-	const builtin = await weatherOn(acme);
-	expect(builtin?.source).toBeUndefined();
+	expect((await weatherOn(acme))?.source).toBeUndefined();
 
-	// A built-in skill: instructions are read only, the workflow is editable, and publishing makes the override.
+	// The page shows the platform's skill with no way to change it, and sends turning it off to the agent's page.
 	await openSkills(acme);
 	await acme.getByTestId(`skill-row-${SKILL}`).click();
-	await expect(acme.getByTestId("skill-publish")).toBeDisabled();
+	await expect(acme.getByTestId("skill-publish")).toHaveCount(0);
+	await expect(acme.getByTestId("skill-tab-workflow")).toHaveCount(0);
+	await expect(acme.getByTestId("skill-customize-link")).toBeVisible();
 	await acme.getByTestId("skill-tab-instructions").click();
 	await expect(acme.getByTestId("skill-body")).toHaveCount(0);
-	await acme.getByTestId("skill-tab-workflow").click();
-	await acme.getByLabel(/Triggers|触发词/).fill("weather, e2e-trigger");
-	await acme.getByTestId("skill-publish").click();
-	await expect(acme.getByText(/Published version \d+|已发布第 \d+ 版/)).toBeVisible();
 
-	// The change feed brings it to the agent within seconds, well inside the 10-second cache.
-	await expect.poll(async () => (await weatherOn(acme))?.flow?.triggerKeywords, { timeout: 5_000 }).toContain("e2e-trigger");
-	expect((await weatherOn(acme))?.source).toMatchObject({ kind: "override" });
-
-	// Globex sees the built-in and none of Acme's records.
-	const globex = await (await browser.newContext()).newPage();
-	await login(globex, "sample-globex-admin");
-	expect((await weatherOn(globex))?.flow?.triggerKeywords ?? []).not.toContain("e2e-trigger");
-	expect((await weatherOn(globex))?.source).toBeUndefined();
-	expect((await call(globex, "GET", `/api/modules/agents/admin/skills?agent=${AGENT}`)).body.skills).toEqual([]);
+	// Control refuses an override and a workflow outright.
+	const path = `/api/modules/agents/admin/skills/${AGENT}/${SKILL}`;
+	expect((await call(acme, "PUT", path, { kind: "override", version: 0, content: { body: "x" } })).status).toBe(400);
+	expect((await call(acme, "PUT", `/api/modules/agents/admin/skills/${AGENT}/e2e-flow`, { kind: "custom", version: 0, content: { body: "x", flow: { id: "x", nodes: [] } } })).status).toBe(400);
 
 	// An Acme member doesn't get the page and can't publish.
 	const member = await (await browser.newContext()).newPage();
 	await login(member, "sample-member");
 	await expect(member.getByTestId("nav-skills")).toHaveCount(0);
-	const refused = await call(member, "PUT", `/api/modules/agents/admin/skills/${AGENT}/${SKILL}`, { kind: "override", version: 0, content: { flow: builtin?.flow } });
-	expect(refused.status).toBe(403);
-
-	await acme.getByTestId("skill-tab-history").click();
-	await expect(acme.getByTestId("skill-history")).toContainText(/Live|已生效/);
-	await acme.getByTestId("skill-turn-off").click();
-	await acme.getByRole("dialog").getByRole("button", { name: /Restore built-in|恢复内置/ }).click();
-	await expect.poll(async () => (await weatherOn(acme))?.source, { timeout: 5_000 }).toBeUndefined();
+	expect((await call(member, "PUT", `/api/modules/agents/admin/skills/${AGENT}/e2e-member`, { kind: "custom", version: 0, content: { body: "x" } })).status).toBe(403);
 });
 
 test("a tenant admin makes a skill with instructions, files and tools, then restores an earlier version", async ({ browser }) => {

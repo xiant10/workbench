@@ -94,7 +94,6 @@
 	background: var(--surface);
 	justify-self: start;
 }
-.skills-kind.override { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .skills-kind.custom { color: var(--text); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
 .skills-dirty, .skills-warn { color: var(--warning, #b45309); border-color: color-mix(in srgb, var(--warning, #b45309) 45%, var(--line)); }
 .skills-count { margin-inline-start: 0.35rem; padding: 0 0.4rem; }
@@ -281,7 +280,6 @@
 .skill-history li + li { border-top: 1px solid var(--line); }
 .skill-history li > span:nth-of-type(2), .skill-history li > span:nth-child(2) { flex: 1; min-width: 8rem; }
 
-.skill-flow { display: flex; flex-direction: column; gap: 0.6rem; }
 
 /* A test chat beside the editor; on a narrow screen it covers the page. */
 .skill-layout.testing {
@@ -347,8 +345,6 @@
 	border-radius: 999px;
 }
 .skill-test-tool.failed { color: var(--danger); }
-.skill-test-trace { max-height: 40dvh; overflow: auto; border-top: 1px solid var(--line); padding-top: 0.4rem; }
-.skill-test-trace summary { cursor: pointer; font-size: 0.85rem; font-weight: 600; }
 .skill-test-input { display: flex; gap: 0.4rem; align-items: flex-end; }
 .skill-test-input textarea { flex: 1; min-width: 0; resize: none; }
 

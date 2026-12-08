@@ -109,7 +109,7 @@ The workbench takes its layout from WorkBuddy, its progress and steering from Cl
 
 ```text
 +------------------+-------------------------------------+-----------------------+
-| Sidebar          | Customer brief    Workflow · Results | Results panel,       |
+| Sidebar          | Customer brief               Results | Results panel,       |
 |                  |-------------------------------------| can be hidden         |
 | New conversation |            [Draft a one-page brief] |                       |
 |                  |                                     | Outputs  Background   |
