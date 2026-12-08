@@ -148,6 +148,18 @@ test("a teammate's changes save as a draft, publish with a reason, and its descr
 	await expect(page.getByTestId("agent-tool-collab:work_accept")).toBeChecked();
 	await page.getByTestId("agent-tool-collab:work_delete").click();
 	await expect.poll(() => (calls.drafts.at(-1) as { content: { tools: { on: string[] } } }).content.tools.on).toContain("collab:work_delete");
+	// Every tool unless turned off, then a whole group off: control refuses an off that matches a kept tool, so the
+	// group's other tools are listed one by one and the kept one stays out of it.
+	await page.getByTestId("agent-tools-allow").click();
+	await expect(page.getByTestId("agent-tools-allow")).not.toBeChecked();
+	const group = page.getByTestId("agent-tools-group-collab");
+	if ((await group.textContent())?.match(/on/i)) await group.click();
+	await group.click();
+	await expect.poll(() => (calls.drafts.at(-1) as { content: { tools: { off?: string[] } } }).content.tools.off ?? []).toContain("collab:work_delete");
+	const off = (calls.drafts.at(-1) as { content: { tools: { off?: string[] } } }).content.tools.off ?? [];
+	expect(off).not.toContain("collab:*");
+	expect(off).not.toContain("collab:work_accept");
+	await expect(page.getByTestId("agent-tool-collab:work_accept")).toBeChecked();
 });
 
 test("trying a teammate runs as itself and says it's simulated", async ({ page }) => {
@@ -199,4 +211,65 @@ test("a test chat on a harness that doesn't simulate says it has real effects", 
 	await page.getByTestId("skill-test-send").click();
 	await expect(page.getByTestId("test-real")).toBeVisible();
 	await expect(page.getByTestId("test-simulated")).toHaveCount(0);
+});
+
+test("a teammate's page scrolls, with and without its test chat open", async ({ page }) => {
+	const calls: Calls = { drafts: [], publishes: [], tests: [], patches: [] };
+	await mock(page, calls);
+	await page.setViewportSize({ width: 1280, height: 480 });
+	await page.goto("/t/ten_a/teammates/tm_1");
+	const scroller = page.getByTestId("teammate-page");
+	await expect(scroller).toBeVisible();
+	const scrolls = () =>
+		scroller.evaluate((el) => {
+			el.scrollTop = el.scrollHeight;
+			return el.scrollHeight > el.clientHeight && el.scrollTop > 0;
+		});
+	await expect.poll(scrolls).toBe(true);
+	await page.getByTestId("agent-test-toggle").click();
+	await expect(page.getByTestId("skill-test-input")).toBeVisible();
+	await expect.poll(scrolls).toBe(true);
+});
+
+test("a new teammate starts with its agent's shared connectors it's given, and is told which aren't for it", async ({ page }) => {
+	const calls: Calls = { drafts: [], publishes: [], tests: [], patches: [] };
+	await mock(page, calls);
+	const made: { teammate?: { content: { tools: { mode: string; on: string[] } } } } = {};
+	const live = (name: string, title: string, kind: string) => ({
+		id: `con_${name}`, name, title, state: "published", version: 1, draft: {}, discovered: null, generation: 1, credential: false, updated_by: "usr_a", updated_at: "",
+		live: { url: `https://${name}.test`, auth: { kind }, tools: ["any"], agents: ["ti"], tool_defs: [] },
+	});
+	// Routes added later win: the connectors, the people to pick a manager from, and what creating writes.
+	await page.route("**/api/**", (route: Route) => {
+		const { pathname } = new URL(route.request().url());
+		const method = route.request().method();
+		const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+		if (pathname === "/api/modules/agents/admin/connectors")
+			return json({ sealing: true, agents: ["ti"], connectors: [live("crm", "CRM", "bearer"), live("wiki", "Wiki", "none"), live("mail", "Mail", "oauth_user"), { ...live("old", "Old", "none"), state: "disabled" }] });
+		if (pathname === "/api/modules/agents/admin/agents/ti/config")
+			return json({ config: { agent: "ti", version: 0, digest: "", content: {}, updated_by: "", updated_at: "" }, draft: null, models: [], keep_tools: [] });
+		if (pathname === "/api/modules/collab/people") return json({ people: [{ user_id: "usr_m", display_name: "Mia", kind: "person" }] });
+		if (pathname === "/api/org/ten_a/agent-accounts") return json({ user_id: "acc_new", display_name: "Desk" });
+		if (pathname === "/api/modules/agents/admin/teammates" && method === "POST") {
+			made.teammate = route.request().postDataJSON();
+			return json({ id: "tm_1", account: "acc_new", agent: "ti", title: "Desk", state: "active", version: 1 });
+		}
+		if (pathname === "/api/modules/automations/admin/automations" && method === "POST") return json({ id: "au_2" });
+		return route.fallback();
+	});
+	await page.goto("/t/ten_a/agents/ti");
+	await page.getByRole("button", { name: "New agent teammate" }).click();
+	const box = page.getByTestId("teammate-connectors");
+	await expect(page.getByTestId("teammate-connector-crm")).toBeChecked();
+	await expect(page.getByTestId("teammate-connector-wiki")).toBeChecked();
+	await expect(page.getByTestId("teammate-connector-mail")).toHaveCount(0);
+	await expect(page.getByTestId("teammate-connector-old")).toHaveCount(0);
+	await expect(page.getByTestId("teammate-connectors-personal")).toContainText("Mail");
+	await expect(box).not.toContainText("Old");
+	await page.getByTestId("teammate-connector-wiki").uncheck();
+	await page.getByPlaceholder("Such as Lead desk").fill("Desk");
+	await page.getByRole("textbox", { name: "Manager" }).click();
+	await page.getByRole("button", { name: /Mia/ }).click();
+	await page.getByRole("button", { name: "Create", exact: true }).click();
+	await expect.poll(() => made.teammate?.content.tools).toEqual({ mode: "allow", on: ["crm:*"] });
 });

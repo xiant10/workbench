@@ -2129,6 +2129,8 @@ export const ZH: Record<string, string> = {
 	"Only the tools you choose": "仅限您选择的工具",
 	"Published version {version}. It uses it from its next run.": "已发布版本 {version}。它从下一次运行起使用该版本。",
 	"Real effects: what the agent does in this test is done.": "真实生效：智能体在此测试中所做的操作会真正执行。",
+	"Ticked ones are on from its first run. Change them later on its Tools tab.": "勾选的连接器从它第一次运行起即开启，之后可在它的“工具”标签中更改。",
+	"Not for a teammate, because each person signs in to them: {names}.": "不适用于智能体同事，因为需要每个人自行登录：{names}。",
 	"Simulated": "模拟",
 	"Simulated, not checked": "模拟，未校验",
 	"Simulated: nothing is changed or sent": "模拟运行：不会更改或发送任何内容",

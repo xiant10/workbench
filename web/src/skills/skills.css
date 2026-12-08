@@ -281,17 +281,21 @@
 .skill-history li > span:nth-of-type(2), .skill-history li > span:nth-child(2) { flex: 1; min-width: 8rem; }
 
 
-/* A test chat beside the editor; on a narrow screen it covers the page. */
+/* A test chat beside the editor; on a narrow screen it covers the page. The layout takes the frame's place as
+   its scrolling child (.content clips), so the page inside it scrolls, and the test chat beside it stays put. */
+.skill-layout {
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
 .skill-layout.testing {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(20rem, 26rem);
-	align-items: start;
-	min-height: 100%;
+	grid-template-rows: minmax(0, 1fr);
 }
 .skill-test {
-	position: sticky;
-	top: 0;
-	height: 100dvh;
+	min-height: 0;
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
@@ -302,7 +306,7 @@
 	min-width: 0;
 }
 @media (max-width: 900px) {
-	.skill-layout.testing { display: block; }
+	.skill-layout.testing { display: flex; }
 	.skill-test { position: fixed; inset: 0; z-index: 20; border-left: none; }
 }
 .skill-test header {

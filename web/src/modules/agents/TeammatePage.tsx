@@ -15,6 +15,7 @@ import { PersonPicker } from "../collab/PersonPicker.tsx";
 import { TestPanel, TestPanelBoundary } from "../../skills/TestPanel.tsx";
 import "../../skills/skills.css";
 import { Customize } from "./AgentPage.tsx";
+import { listConnectors } from "../../connectors/api.ts";
 import { getAgentSettings } from "./api.ts";
 import {
 	connectedRunners,
@@ -98,8 +99,16 @@ function NewTeammateDialog({ agent, external, onClose }: { agent: string; extern
 	// An external teammate's agent has a shell beside the team's code, so only its manager sends it work until
 	// someone opens it up.
 	const [everyone, setEveryone] = useState(!external);
+	// The agent's published connectors. A shared one starts on, unless unticked here; one each person signs in to isn't
+	// for a teammate, which has no person to sign in. An external teammate's agent runs on a runner outside t10.
+	const connectors = useQuery({ queryKey: ["connectors"], queryFn: listConnectors, retry: false, enabled: !external });
+	const assigned = (connectors.data?.connectors ?? []).filter((c) => c.state === "published" && (c.live?.agents ?? []).includes(agent));
+	const shared = assigned.filter((c) => c.live?.auth.kind !== "oauth_user");
+	const personal = assigned.filter((c) => c.live?.auth.kind === "oauth_user");
+	const [unticked, setUnticked] = useState<string[]>([]);
+	const chosen = shared.map((c) => c.name).filter((name) => !unticked.includes(name));
 	const create = useMutation({
-		mutationFn: () => createTeammate({ tenant, agent, title: title.trim(), description, manager, unit: "", instructions, everyone, external }),
+		mutationFn: () => createTeammate({ tenant, agent, title: title.trim(), description, manager, unit: "", instructions, everyone, external, connectors: chosen }),
 		onSuccess: (made) => {
 			void client.invalidateQueries({ queryKey: ["teammates"] });
 			navigate(path(`teammates/${encodeURIComponent(made.id)}`));
@@ -151,6 +160,28 @@ function NewTeammateDialog({ agent, external, onClose }: { agent: string; extern
 					</p>
 					<p className="quiet">{t("Roles name the teammates they send work to, such as Reviewer. Change the names to your teammates'. With no instructions, it builds and sends the item back.")}</p>
 				</div>
+			)}
+			{(shared.length > 0 || personal.length > 0) && (
+				<fieldset className="field" data-testid="teammate-connectors">
+					<legend>{t("Connectors")}</legend>
+					{shared.map((c) => (
+						<label key={c.id} className="with-label">
+							<input
+								type="checkbox"
+								checked={!unticked.includes(c.name)}
+								onChange={(event) => setUnticked((list) => (event.target.checked ? list.filter((name) => name !== c.name) : [...list, c.name]))}
+								data-testid={`teammate-connector-${c.name}`}
+							/>
+							<span>{c.title}</span>
+						</label>
+					))}
+					{shared.length > 0 && <span className="quiet">{t("Ticked ones are on from its first run. Change them later on its Tools tab.")}</span>}
+					{personal.length > 0 && (
+						<span className="quiet" data-testid="teammate-connectors-personal">
+							{t("Not for a teammate, because each person signs in to them: {names}.", { names: personal.map((c) => c.title).join(", ") })}
+						</span>
+					)}
+				</fieldset>
 			)}
 			<label className="with-label permission">
 				<input type="checkbox" checked={everyone} onChange={(event) => setEveryone(event.target.checked)} />

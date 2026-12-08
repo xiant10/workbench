@@ -499,7 +499,12 @@ export function ToolsTab({ agent, content, keep, onChange }: { agent: string; co
 	const toggleGroup = (owner: string, enable: boolean) => {
 		const rest = (patterns: string[]) => patterns.filter((pattern) => !pattern.startsWith(`${owner}:`));
 		if (allowMode) set([], enable ? [...rest(on), `${owner}:*`] : rest(on));
-		else set(enable ? rest(off) : [...rest(off), `${owner}:*`], rest(on));
+		else if (enable) set(rest(off), rest(on));
+		else {
+			// Control refuses an off that matches a kept tool, so a group holding one lists its other tools instead.
+			const mine = keys.filter((key) => key.startsWith(`${owner}:`));
+			set([...rest(off), ...(mine.some((key) => matches(keep, key)) ? mine.filter((key) => !matches(keep, key)) : [`${owner}:*`])], rest(on));
+		}
 	};
 	// Switching keeps every tool as it is now, written the other way.
 	const switchMode = (allow: boolean) =>

@@ -249,6 +249,8 @@ export type NewTeammate = {
 	everyone: boolean;
 	/** Its agent runs outside t10, so a runner leases its work. */
 	external?: boolean;
+	/** Names of the agent's shared connectors it starts with, each turned on whole. */
+	connectors?: string[];
 };
 
 /** Which parts a teammate has: a missing one means it doesn't receive work, and finishing adds it. */
@@ -299,8 +301,10 @@ export async function finishTeammate(t: Teammate, options: { everyone: boolean; 
  */
 export async function createTeammate(n: NewTeammate): Promise<Teammate> {
 	const account = await postJSON<Account>(org(n.tenant, "agent-accounts"), { display_name: n.title, manager_user_id: n.manager, org_unit_id: n.unit });
-	// A teammate starts with only the tools it keeps to take work; its admin turns on what its job needs.
-	const content: AgentConfigContent = { ...(n.instructions.trim() === "" ? {} : { instructions: n.instructions }), tools: { mode: "allow", on: [] } };
+	// A teammate starts with only the tools it keeps to take work, plus the connectors its admin chose; its admin turns on
+	// what else its job needs.
+	const on = (n.connectors ?? []).map((name) => `${name}:*`);
+	const content: AgentConfigContent = { ...(n.instructions.trim() === "" ? {} : { instructions: n.instructions }), tools: { mode: "allow", on } };
 	const description = (n.description ?? "").trim();
 	const teammate = await postJSON<Teammate>(control, { account: account.user_id, agent: n.agent, title: n.title, ...(description === "" ? {} : { description }), content });
 	await finishTeammate(teammate, { everyone: n.everyone, notify: n.manager, external: n.external });
