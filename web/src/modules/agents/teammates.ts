@@ -303,8 +303,11 @@ export async function createTeammate(n: NewTeammate): Promise<Teammate> {
 	const account = await postJSON<Account>(org(n.tenant, "agent-accounts"), { display_name: n.title, manager_user_id: n.manager, org_unit_id: n.unit });
 	// A teammate starts with only the tools it keeps to take work, plus the connectors its admin chose; its admin turns on
 	// what else its job needs.
+	// An external teammate's agent runs on a runner outside t10 and keeps no tools of its own, so it starts with every
+	// tool on, as it always has: an empty allow list would leave it unable to take its work.
 	const on = (n.connectors ?? []).map((name) => `${name}:*`);
-	const content: AgentConfigContent = { ...(n.instructions.trim() === "" ? {} : { instructions: n.instructions }), tools: { mode: "allow", on } };
+	const tools: AgentConfigContent["tools"] = n.external === true ? {} : { mode: "allow", on };
+	const content: AgentConfigContent = { ...(n.instructions.trim() === "" ? {} : { instructions: n.instructions }), tools };
 	const description = (n.description ?? "").trim();
 	const teammate = await postJSON<Teammate>(control, { account: account.user_id, agent: n.agent, title: n.title, ...(description === "" ? {} : { description }), content });
 	await finishTeammate(teammate, { everyone: n.everyone, notify: n.manager, external: n.external });

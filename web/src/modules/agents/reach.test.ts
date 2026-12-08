@@ -34,6 +34,12 @@ describe("verdict order", () => {
 	it("kept beats off", () => {
 		expect(verdictOf({ ...base, content: { tools: { mode: "allow", on: [] } }, keep: ["collab:work_accept"] }, tool("collab:work_accept"))).toEqual({ kind: "kept" });
 	});
+	it("policy still applies to a kept tool, as the gateway applies it", () => {
+		const input = { ...base, content: { tools: { mode: "allow" as const, on: [] } }, keep: ["crm:lead_update"] };
+		expect(verdictOf({ ...input, rules: [deny()] }, tool("crm:lead_update"))).toEqual({ kind: "denied", rule: "r1", partial: false });
+		expect(verdictOf({ ...input, rules: [approve] }, tool("crm:lead_update"))).toEqual({ kind: "approve", rule: "r2", approvers: ["manager"], partial: false });
+		expect(verdictOf(input, tool("crm:lead_update"))).toEqual({ kind: "kept" });
+	});
 	it("off beats policy", () => {
 		expect(verdictOf({ ...base, content: { tools: { off: ["crm:*"] } }, rules: [deny()] }, tool("crm:lead_update"))).toEqual({ kind: "off" });
 	});

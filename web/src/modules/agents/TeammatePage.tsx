@@ -114,7 +114,8 @@ function NewTeammateDialog({ agent, external, onClose }: { agent: string; extern
 			navigate(path(`teammates/${encodeURIComponent(made.id)}`));
 		},
 	});
-	const ready = title.trim() !== "" && manager !== "" && !create.isPending;
+	// Connectors are chosen from the list, so it has to have answered first; one that can't be read starts it with none.
+	const ready = title.trim() !== "" && manager !== "" && !create.isPending && (external || !connectors.isPending);
 	return (
 		<Dialog label={t("New agent teammate")} onClose={onClose}>
 			<h2>{t("New agent teammate")}</h2>
@@ -124,7 +125,7 @@ function NewTeammateDialog({ agent, external, onClose }: { agent: string; extern
 			</label>
 			<label className="field">
 				<span>{t("What it's for")}</span>
-				<input value={description} maxLength={MAX_DESCRIPTION} placeholder={t("Such as Qualifies inbound leads and hands them to reps.")} onChange={(event) => setDescription(event.target.value.replace(/[\r\n]+/g, " "))} data-testid="teammate-description" />
+				<input value={description} maxLength={MAX_DESCRIPTION} placeholder={t("Such as Qualifies inbound leads and hands them to reps.")} onChange={(event) => setDescription(event.target.value.replace(/[\u0000-\u001f\u007f]+/g, " "))} data-testid="teammate-description" />
 				<span className="quiet">{t("One line. With its name, it's who the teammate says it is.")}</span>
 			</label>
 			<div className="field">

@@ -273,3 +273,34 @@ test("a new teammate starts with its agent's shared connectors it's given, and i
 	await page.getByRole("button", { name: "Create", exact: true }).click();
 	await expect.poll(() => made.teammate?.content.tools).toEqual({ mode: "allow", on: ["crm:*"] });
 });
+
+test("a new external teammate starts with every tool on, since its agent keeps none", async ({ page }) => {
+	const calls: Calls = { drafts: [], publishes: [], tests: [], patches: [] };
+	await mock(page, calls);
+	const made: { teammate?: { content: { tools?: unknown } } } = {};
+	await page.route("**/api/**", (route: Route) => {
+		const { pathname } = new URL(route.request().url());
+		const method = route.request().method();
+		const json = (body: unknown) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+		if (pathname === "/api/modules/agents/settings")
+			return json({ default_agent: "ti", disabled_agents: [], agents: [{ name: "coder", title: "Coder", enabled: true, customizable: false, teammates: true, external: true, picker: false }] });
+		if (pathname === "/api/modules/agents/admin/agents/coder/config")
+			return json({ config: { agent: "coder", version: 0, digest: "", content: {}, updated_by: "", updated_at: "" }, draft: null, models: [], keep_tools: [] });
+		if (pathname === "/api/modules/collab/people") return json({ people: [{ user_id: "usr_m", display_name: "Mia", kind: "person" }] });
+		if (pathname === "/api/org/ten_a/agent-accounts") return json({ user_id: "acc_new", display_name: "Builder" });
+		if (pathname === "/api/modules/agents/admin/teammates" && method === "POST") {
+			made.teammate = route.request().postDataJSON();
+			return json({ id: "tm_1", account: "acc_new", agent: "coder", title: "Builder", state: "active", version: 1 });
+		}
+		if (pathname === "/api/modules/automations/admin/automations" && method === "POST") return json({ id: "au_2" });
+		return route.fallback();
+	});
+	await page.goto("/t/ten_a/agents/coder");
+	await page.getByRole("button", { name: "New agent teammate" }).click();
+	await expect(page.getByTestId("teammate-connectors")).toHaveCount(0);
+	await page.getByPlaceholder("Such as Lead desk").fill("Builder");
+	await page.getByRole("textbox", { name: "Manager" }).click();
+	await page.getByRole("button", { name: /Mia/ }).click();
+	await page.getByRole("button", { name: "Create", exact: true }).click();
+	await expect.poll(() => made.teammate?.content.tools).toEqual({});
+});

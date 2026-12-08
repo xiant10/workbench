@@ -73,8 +73,9 @@ function ruleFor(rules: readonly PolicyRule[], agent: string, principal: "person
 /** One tool's verdict under one configuration: the first that applies, in the spec's order. */
 export function verdictOf(input: Omit<ReachInput, "tools" | "published" | "known">, tool: ReachTool): Verdict {
 	const key = `${tool.owner}:${tool.tool}`;
-	if (any(input.keep, key)) return { kind: "kept" };
-	if (!toolAllowed(input.content.tools, input.keep, key)) return { kind: "off" };
+	// A kept tool beats the configuration's lists, never the tenant's policy, which the gateway still applies to it.
+	const kept = any(input.keep, key);
+	if (!kept && !toolAllowed(input.content.tools, input.keep, key)) return { kind: "off" };
 	const rule = ruleFor(input.rules, input.agent, input.surface === "teammate" ? "agent" : "person", tool);
 	const partial = (rule?.trigger?.length ?? 0) > 0;
 	if (rule?.effect === "deny") return { kind: "denied", rule: rule.id, partial };
@@ -83,7 +84,7 @@ export function verdictOf(input: Omit<ReachInput, "tools" | "published" | "known
 	// Absent approvers are the run's person and the automation's owners, as governance reads them.
 	if (rule?.effect === "approve") return { kind: "approve", rule: rule.id, approvers: rule.approvers ?? ["principal", "owners"], partial };
 	if (connector?.perPerson === true && input.surface === "agent" && connector.connected !== true) return { kind: "connect", connector: connector.id };
-	return { kind: "offered" };
+	return kept ? { kind: "kept" } : { kind: "offered" };
 }
 
 const same = (a: Verdict, b: Verdict) => JSON.stringify(a) === JSON.stringify(b);
