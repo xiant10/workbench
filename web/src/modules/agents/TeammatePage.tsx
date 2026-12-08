@@ -1,6 +1,6 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Bot, CircleAlert, Copy, KeyRound, LockKeyhole, Pause, Play, Plus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useMemberName } from "../../admin/members.ts";
 import { useI18n } from "../../lib/i18n.tsx";
@@ -12,6 +12,9 @@ import { AgentWorkBadge, agentOn, useAgentWork } from "../collab/agentWork.tsx";
 import { StageChip } from "../collab/team.tsx";
 import { runCause } from "../collab/events.ts";
 import { PersonPicker } from "../collab/PersonPicker.tsx";
+import { TestPanel, TestPanelBoundary } from "../../skills/TestPanel.tsx";
+import "../../skills/skills.css";
+import { Customize } from "./AgentPage.tsx";
 import { getAgentSettings } from "./api.ts";
 import {
 	connectedRunners,
@@ -24,19 +27,20 @@ import {
 	getIntakeAutomation,
 	getTeammate,
 	type Intake,
-	getTeammateHistory,
 	intakeWorkGroups,
 	listTeammates,
 	newRunnerKey,
+	MAX_DESCRIPTION,
 	needsUpdate,
 	partsOf,
-	publishTeammateConfig,
 	putIntake,
 	removeTeammate,
 	revokeRunnerKey,
 	setTeammatePaused,
 	type Teammate,
+	testIntake,
 	updateIntakeAutomation,
+	updateTeammate,
 } from "./teammates.ts";
 
 const MAX_TEXT = 32 * 1024;
@@ -88,13 +92,14 @@ function NewTeammateDialog({ agent, external, onClose }: { agent: string; extern
 	const client = useQueryClient();
 	const nameOf = useMemberName();
 	const [title, setTitle] = useState("");
+	const [description, setDescription] = useState("");
 	const [manager, setManager] = useState("");
 	const [instructions, setInstructions] = useState("");
 	// An external teammate's agent has a shell beside the team's code, so only its manager sends it work until
 	// someone opens it up.
 	const [everyone, setEveryone] = useState(!external);
 	const create = useMutation({
-		mutationFn: () => createTeammate({ tenant, agent, title: title.trim(), manager, unit: "", instructions, everyone, external }),
+		mutationFn: () => createTeammate({ tenant, agent, title: title.trim(), description, manager, unit: "", instructions, everyone, external }),
 		onSuccess: (made) => {
 			void client.invalidateQueries({ queryKey: ["teammates"] });
 			navigate(path(`teammates/${encodeURIComponent(made.id)}`));
@@ -106,7 +111,12 @@ function NewTeammateDialog({ agent, external, onClose }: { agent: string; extern
 			<h2>{t("New agent teammate")}</h2>
 			<label className="field">
 				<span>{t("Name")}</span>
-				<input value={title} maxLength={100} placeholder={t("Such as Lead desk")} onChange={(event) => setTitle(event.target.value)} />
+				<input value={title} maxLength={60} placeholder={t("Such as Lead desk")} onChange={(event) => setTitle(event.target.value)} />
+			</label>
+			<label className="field">
+				<span>{t("What it's for")}</span>
+				<input value={description} maxLength={MAX_DESCRIPTION} placeholder={t("Such as Qualifies inbound leads and hands them to reps.")} onChange={(event) => setDescription(event.target.value.replace(/[\r\n]+/g, " "))} data-testid="teammate-description" />
+				<span className="quiet">{t("One line. With its name, it's who the teammate says it is.")}</span>
 			</label>
 			<div className="field">
 				<span>{t("Manager")}</span>
@@ -190,6 +200,8 @@ export function TeammatePage() {
 	const finish = useMutation({ mutationFn: (t: Teammate) => finishTeammate(t, { everyone: false, notify: "", external }), onSuccess: refresh });
 	const pause = useMutation({ mutationFn: ({ t, paused }: { t: Teammate; paused: boolean }) => setTeammatePaused(t, paused), onSuccess: refresh });
 	const [removing, setRemoving] = useState(false);
+	const [testing, setTesting] = useState(false);
+	const prepare = useRef<() => Promise<void>>(async () => undefined);
 	const remove = useMutation({
 		mutationFn: (t: Teammate) => removeTeammate(tenant, t),
 		onSuccess: (_, t) => {
@@ -221,105 +233,154 @@ export function TeammatePage() {
 	}
 	const receiving = parts.data !== undefined && parts.data.automation !== undefined;
 	const removed = teammate.state === "removed";
+	// A try runs the intake automation on the teammate's own account and the admin's draft, simulated.
+	const tryAs = async (text: string) => {
+		await prepare.current();
+		if (automation === undefined) throw new Error(t("It has no intake automation yet, so it can't be tried. Finish setting it up first."));
+		return testIntake(automation.id, REF.test(text) ? { ref: text } : { text });
+	};
 	return (
-		<div className="page skill-page" data-testid="teammate-page">
-			<Link to={path(`agents/${encodeURIComponent(teammate.agent)}`)} className="skills-back">
-				<ArrowLeft size={14} aria-hidden="true" /> {t("Back to the agent")}
-			</Link>
-			<header className="skill-head">
-				<div>
-					<h1>
-						<Bot size={20} aria-hidden="true" /> {teammate.title}
-					</h1>
-					<span className="quiet">
-						{t("Built on {agent}", { agent: agentEntry?.title ?? teammate.agent })}
-						{external && ` · ${t("Runs beside your code")}`}
-					</span>
-				</div>
-				{!removed && (
-					<div className="row-actions">
-						<button type="button" className="button ghost small" disabled={pause.isPending} onClick={() => pause.mutate({ t: teammate, paused: teammate.state !== "paused" })}>
-							{teammate.state === "paused" ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />} {teammate.state === "paused" ? t("Resume") : t("Pause")}
-						</button>
-						<button type="button" className="button ghost small danger" onClick={() => setRemoving(true)}>
-							<Trash2 size={13} aria-hidden="true" /> {t("Remove")}
+		<div className={testing ? "skill-layout testing" : "skill-layout"}>
+			<div className="page skill-page" data-testid="teammate-page">
+				<Link to={path(`agents/${encodeURIComponent(teammate.agent)}`)} className="skills-back">
+					<ArrowLeft size={14} aria-hidden="true" /> {t("Back to the agent")}
+				</Link>
+				<header className="skill-head">
+					<div>
+						<h1>
+							<Bot size={20} aria-hidden="true" /> {teammate.title}
+						</h1>
+						<span className="quiet">
+							{t("Built on {agent}", { agent: agentEntry?.title ?? teammate.agent })}
+							{external && ` · ${t("Runs beside your code")}`}
+						</span>
+					</div>
+					{!removed && (
+						<div className="row-actions">
+							<button type="button" className="button ghost small" disabled={pause.isPending} onClick={() => pause.mutate({ t: teammate, paused: teammate.state !== "paused" })}>
+								{teammate.state === "paused" ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />} {teammate.state === "paused" ? t("Resume") : t("Pause")}
+							</button>
+							<button type="button" className="button ghost small danger" onClick={() => setRemoving(true)}>
+								<Trash2 size={13} aria-hidden="true" /> {t("Remove")}
+							</button>
+						</div>
+					)}
+				</header>
+				{receiving && !removed && needsUpdate(parts.data.automation!, external) && (
+					<div className="card warn" role="status" data-testid="needs-update">
+						<p>
+							<CircleAlert size={14} aria-hidden="true" /> {t("Needs an update: its intake doesn't hear questions, or doesn't start from the brief.")}
+						</p>
+						<button type="button" className="primary small" disabled={finish.isPending} onClick={() => finish.mutate(teammate)}>
+							{t("Update it")}
 						</button>
 					</div>
 				)}
-			</header>
-			{receiving && !removed && needsUpdate(parts.data.automation!, external) && (
-				<div className="card warn" role="status" data-testid="needs-update">
-					<p>
-						<CircleAlert size={14} aria-hidden="true" /> {t("Needs an update: its intake doesn't hear questions, or doesn't start from the brief.")}
-					</p>
-					<button type="button" className="primary small" disabled={finish.isPending} onClick={() => finish.mutate(teammate)}>
-						{t("Update it")}
-					</button>
-				</div>
-			)}
-			{parts.isSuccess && !receiving && !removed && (
-				<div className="card warn" role="status">
-					<p>
-						<CircleAlert size={14} aria-hidden="true" /> {t("Not receiving work: it has no intake automation yet.")}
-					</p>
-					<button type="button" className="primary small" disabled={finish.isPending} onClick={() => finish.mutate(teammate)}>
-						{t("Finish setting it up")}
-					</button>
-				</div>
-			)}
-			<div className="card">
-				<h2>{t("Status")}</h2>
-				<Setting title={t("State")}>
-					<span className={teammate.state === "active" ? "pill" : "pill warn"}>{t(teammate.state === "active" ? "Active" : teammate.state === "paused" ? "Paused" : "Removed")}</span>
-				</Setting>
-				{automation?.notify_user !== undefined && automation.notify_user !== "" && <Setting title={t("Its notices go to")}>{nameOf(automation.notify_user)}</Setting>}
-			</div>
-			{!removed && <TeammateTeams account={teammate.account} />}
-			{!removed && automation?.target === "external" && <RunnerCard automation={automation.id} />}
-			{!removed && <TeammateInstructions id={id} view={view.data} onPublished={refresh} />}
-			{!removed && <WhoMaySend account={teammate.account} onSaved={refresh} />}
-			{/* Only tenant admins open this page, and they answer for every agent account. */}
-			{panels.map((panel) => (
-				<panel.Panel key={`${panel.module}:${panel.key}`} id={teammate.account} name={teammate.title} member owner />
-			))}
-			<div className="card">
-				<h2>{t("Recent runs")}</h2>
-				{(firings.data?.firings ?? []).length === 0 ? (
-					<p className="quiet">{t("Nothing yet. It runs when work reaches it.")}</p>
-				) : (
-					<ul className="plain-list">
-						{firings.data!.firings.map((f) => (
-							<li key={f.id}>
-								<span className={f.state === "failed" ? "pill warn" : "pill"}>{f.state}</span> {new Date(f.scheduled_for).toLocaleString()}
-								<RunCause firing={f} nameOf={nameOf} />
-								{f.problem !== undefined && f.problem !== "" && <span className="quiet"> {f.problem}</span>}
-								{/* Its conversation is its account's, which nobody opens directly: the task shows its work. */}
-								{workItemOf(f.ref) !== undefined && (
-									<span className="quiet">
-										{" · "}
-										<Link to={path(`tasks/${workItemOf(f.ref)}`)}>{t("Open task")}</Link>
-									</span>
-								)}
-							</li>
-						))}
-					</ul>
-				)}
-			</div>
-			{removing && (
-				<Dialog label={t("Remove this teammate?")} onClose={() => setRemoving(false)}>
-					<h2>{t("Remove this teammate?")}</h2>
-					<p>{t("It stops running, its account leaves the organization, and its tasks move as anyone's do when they leave.")}</p>
-					<div className="dialog-actions">
-						<button type="button" onClick={() => setRemoving(false)}>
-							{t("Cancel")}
-						</button>
-						<button type="button" className="primary danger" disabled={remove.isPending} onClick={() => remove.mutate(teammate)}>
-							{t("Remove")}
+				{parts.isSuccess && !receiving && !removed && (
+					<div className="card warn" role="status">
+						<p>
+							<CircleAlert size={14} aria-hidden="true" /> {t("Not receiving work: it has no intake automation yet.")}
+						</p>
+						<button type="button" className="primary small" disabled={finish.isPending} onClick={() => finish.mutate(teammate)}>
+							{t("Finish setting it up")}
 						</button>
 					</div>
-				</Dialog>
+				)}
+				<div className="card">
+					<h2>{t("Status")}</h2>
+					{!removed && <Description teammate={teammate} onSaved={refresh} />}
+					<Setting title={t("State")}>
+						<span className={teammate.state === "active" ? "pill" : "pill warn"}>{t(teammate.state === "active" ? "Active" : teammate.state === "paused" ? "Paused" : "Removed")}</span>
+					</Setting>
+					{automation?.notify_user !== undefined && automation.notify_user !== "" && <Setting title={t("Its notices go to")}>{nameOf(automation.notify_user)}</Setting>}
+				</div>
+				{!removed && <TeammateTeams account={teammate.account} />}
+				{!removed && automation?.target === "external" && <RunnerCard automation={automation.id} />}
+				{!removed && <Customize scope={{ kind: "teammate", id, agent: teammate.agent, account: teammate.account, name: teammate.title }} testing={testing} onTest={setTesting} prepare={prepare} />}
+				{!removed && <WhoMaySend account={teammate.account} onSaved={refresh} />}
+				{/* Only tenant admins open this page, and they answer for every agent account. */}
+				{panels.map((panel) => (
+					<panel.Panel key={`${panel.module}:${panel.key}`} id={teammate.account} name={teammate.title} member owner />
+				))}
+				<div className="card">
+					<h2>{t("Recent runs")}</h2>
+					{(firings.data?.firings ?? []).length === 0 ? (
+						<p className="quiet">{t("Nothing yet. It runs when work reaches it.")}</p>
+					) : (
+						<ul className="plain-list">
+							{firings.data!.firings.map((f) => (
+								<li key={f.id}>
+									<span className={f.state === "failed" ? "pill warn" : "pill"}>{f.state}</span> {new Date(f.scheduled_for).toLocaleString()}
+									<RunCause firing={f} nameOf={nameOf} />
+									{f.problem !== undefined && f.problem !== "" && <span className="quiet"> {f.problem}</span>}
+									{/* Its conversation is its account's, which nobody opens directly: the task shows its work. */}
+									{workItemOf(f.ref) !== undefined && (
+										<span className="quiet">
+											{" · "}
+											<Link to={path(`tasks/${workItemOf(f.ref)}`)}>{t("Open task")}</Link>
+										</span>
+									)}
+								</li>
+							))}
+						</ul>
+					)}
+				</div>
+				{removing && (
+					<Dialog label={t("Remove this teammate?")} onClose={() => setRemoving(false)}>
+						<h2>{t("Remove this teammate?")}</h2>
+						<p>{t("It stops running, its account leaves the organization, and its tasks move as anyone's do when they leave.")}</p>
+						<div className="dialog-actions">
+							<button type="button" onClick={() => setRemoving(false)}>
+								{t("Cancel")}
+							</button>
+							<button type="button" className="primary danger" disabled={remove.isPending} onClick={() => remove.mutate(teammate)}>
+								{t("Remove")}
+							</button>
+						</div>
+					</Dialog>
+				)}
+			</div>
+			{testing && (
+				<TestPanelBoundary message={t("The test chat stopped working. Close it and open it again.")} closeLabel={t("Close")} onClose={() => setTesting(false)}>
+					<TestPanel
+						agent={teammate.agent}
+						name={teammate.title}
+						title={t("Try as {name}", { name: teammate.title })}
+						prepare={() => prepare.current()}
+						start={tryAs}
+						onClose={() => setTesting(false)}
+					/>
+				</TestPanelBoundary>
 			)}
 		</div>
+	);
+}
+
+/** A work item's reference, such as collab:work_item:wi_1, which a try takes as the record the run is about. */
+const REF = /^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*:\S+$/;
+
+/** The one line that, with its name, is who the teammate says it is. It changes at once, without a publish. */
+function Description({ teammate, onSaved }: { teammate: Teammate; onSaved(): void }) {
+	const { t } = useI18n();
+	const [text, setText] = useState(teammate.description ?? "");
+	const save = useMutation({ mutationFn: () => updateTeammate(teammate.id, { description: text.trim() }), onSuccess: onSaved });
+	const changed = text.trim() !== (teammate.description ?? "");
+	return (
+		<Setting title={t("What it's for")} hint={t("One line. With its name, it's who the teammate says it is.")}>
+			<span className="row-actions">
+				<input value={text} maxLength={MAX_DESCRIPTION} onChange={(event) => setText(event.target.value.replace(/[\r\n]+/g, " "))} aria-label={t("What it's for")} data-testid="teammate-description" />
+				{changed && (
+					<button type="button" className="primary small" disabled={save.isPending} onClick={() => save.mutate()} data-testid="teammate-description-save">
+						{t("Save")}
+					</button>
+				)}
+			</span>
+			{save.isError && (
+				<span className="error" role="alert">
+					{t("It wasn't saved. Reload and try again.")}
+				</span>
+			)}
+		</Setting>
 	);
 }
 
@@ -383,44 +444,6 @@ function RunCause({ firing, nameOf }: { firing: Firing; nameOf(id: string): stri
 			{runCause(kind, nameOf(firing.event?.actor ?? ""), t)}
 			{(firing.hops ?? 0) > 0 && <> · {t("Hand-offs between agents before it: {count}", { count: firing.hops! })}</>}
 		</span>
-	);
-}
-
-function TeammateInstructions({ id, view, onPublished }: { id: string; view: Awaited<ReturnType<typeof getTeammate>>; onPublished(): void }) {
-	const { t } = useI18n();
-	const published = view.config.content.instructions ?? "";
-	const [text, setText] = useState(published);
-	const [reason, setReason] = useState("");
-	const history = useQuery({ queryKey: ["teammate-history", id], queryFn: () => getTeammateHistory(id) });
-	const publish = useMutation({
-		mutationFn: () => publishTeammateConfig(id, { content: { ...view.config.content, instructions: text }, version: view.config.version, reason }),
-		onSuccess: () => {
-			setReason("");
-			onPublished();
-			void history.refetch();
-		},
-	});
-	const changed = text !== published;
-	return (
-		<div className="card">
-			<h2>{t("Instructions")}</h2>
-			<p className="quiet">{t("What work it takes, what it declines, and how it works on a task. They come after its agent's own instructions, which win where the two conflict.")}</p>
-			<textarea rows={8} value={text} maxLength={MAX_TEXT} onChange={(event) => setText(event.target.value)} aria-label={t("Instructions")} />
-			{changed && (
-				<div className="row-actions">
-					<input value={reason} placeholder={t("Why you're changing it")} onChange={(event) => setReason(event.target.value)} aria-label={t("Why you're changing it")} />
-					<button type="button" className="primary small" disabled={reason.trim() === "" || publish.isPending} onClick={() => publish.mutate()}>
-						{t("Publish")}
-					</button>
-				</div>
-			)}
-			{publish.isError && (
-				<p className="error" role="alert">
-					{t("It wasn't published. Reload and try again.")}
-				</p>
-			)}
-			<p className="quiet">{t("Version {version}, {count} in history.", { version: view.config.version, count: history.data?.length ?? 0 })}</p>
-		</div>
 	);
 }
 

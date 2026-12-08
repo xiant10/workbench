@@ -1,5 +1,5 @@
 import { postJSON, request } from "../../lib/api.ts";
-import type { AgentConfig, AgentConfigContent, AgentConfigVersion } from "./api.ts";
+import type { AgentConfig, AgentConfigContent, AgentConfigDraft, AgentConfigVersion } from "./api.ts";
 
 /**
  * Agent teammates: an agent account in the org, its configuration of a platform agent, who may send it work, and the
@@ -15,6 +15,8 @@ export type Teammate = {
 	account: string;
 	agent: string;
 	title: string;
+	/** One line saying what it's for, at most 200 characters. With its name, it's who the agent says it is. */
+	description?: string;
 	state: TeammateState;
 	bundle_major: number;
 	created_by: string;
@@ -24,7 +26,21 @@ export type Teammate = {
 	version: number;
 };
 
-export type TeammateView = { teammate: Teammate; config: AgentConfig; models: string[]; keep_tools: string[] };
+/**
+ * A teammate with its published configuration, the caller's draft of it, and the tools it keeps: the agent's own
+ * `keep_tools`, and `teammate_keep_tools`, which every teammate keeps so it can take work.
+ */
+export type TeammateView = {
+	teammate: Teammate;
+	config: AgentConfig;
+	draft?: AgentConfigDraft | null;
+	models: string[];
+	keep_tools: string[];
+	teammate_keep_tools?: string[];
+};
+
+/** The most a description holds, as control checks it. */
+export const MAX_DESCRIPTION = 200;
 
 /** Who may offer it work, besides its reporting line, which can always assign it work. */
 export type Intake = { user_id: string; everyone: boolean; units: string[]; work_groups: string[] };
@@ -174,9 +190,12 @@ const json = (method: string, body: unknown) => ({ method, headers: { "content-t
 
 export const listTeammates = () => request<{ teammates: Teammate[] }>(control).then((body) => body.teammates);
 export const getTeammate = (id: string) => request<TeammateView>(`${control}/${encodeURIComponent(id)}`);
-export const updateTeammate = (id: string, change: { title?: string; state?: TeammateState }) => request<Teammate>(`${control}/${encodeURIComponent(id)}`, json("PATCH", change));
+export const updateTeammate = (id: string, change: { title?: string; description?: string; state?: TeammateState }) => request<Teammate>(`${control}/${encodeURIComponent(id)}`, json("PATCH", change));
 export const publishTeammateConfig = (id: string, body: { content: AgentConfigContent; version: number; reason: string }) =>
 	request<TeammateView>(`${control}/${encodeURIComponent(id)}/config`, json("PUT", body));
+export const saveTeammateConfigDraft = (id: string, draft: { content: AgentConfigContent; base_version: number }) =>
+	request<TeammateView>(`${control}/${encodeURIComponent(id)}/config/draft`, json("PUT", draft));
+export const discardTeammateConfigDraft = (id: string) => request<unknown>(`${control}/${encodeURIComponent(id)}/config/draft`, { method: "DELETE" });
 export const getTeammateHistory = (id: string) => request<{ versions: AgentConfigVersion[] }>(`${control}/${encodeURIComponent(id)}/config/history`).then((body) => body.versions);
 
 const intakePath = (account: string) => `/api/modules/collab/admin/agents/${encodeURIComponent(account)}/intake`;
@@ -223,6 +242,7 @@ export type NewTeammate = {
 	tenant: string;
 	agent: string;
 	title: string;
+	description?: string;
 	manager: string;
 	unit: string;
 	instructions: string;
@@ -279,8 +299,10 @@ export async function finishTeammate(t: Teammate, options: { everyone: boolean; 
  */
 export async function createTeammate(n: NewTeammate): Promise<Teammate> {
 	const account = await postJSON<Account>(org(n.tenant, "agent-accounts"), { display_name: n.title, manager_user_id: n.manager, org_unit_id: n.unit });
-	const content: AgentConfigContent = n.instructions.trim() === "" ? {} : { instructions: n.instructions };
-	const teammate = await postJSON<Teammate>(control, { account: account.user_id, agent: n.agent, title: n.title, content });
+	// A teammate starts with only the tools it keeps to take work; its admin turns on what its job needs.
+	const content: AgentConfigContent = { ...(n.instructions.trim() === "" ? {} : { instructions: n.instructions }), tools: { mode: "allow", on: [] } };
+	const description = (n.description ?? "").trim();
+	const teammate = await postJSON<Teammate>(control, { account: account.user_id, agent: n.agent, title: n.title, ...(description === "" ? {} : { description }), content });
 	await finishTeammate(teammate, { everyone: n.everyone, notify: n.manager, external: n.external });
 	return teammate;
 }
@@ -299,3 +321,10 @@ export async function setTeammatePaused(t: Teammate, paused: boolean) {
 	if (parts.automation !== undefined) await updateIntakeAutomation(parts.automation.id, { state: paused ? "paused" : "active" });
 	return updateTeammate(t.id, { state: paused ? "paused" : "active" });
 }
+
+/**
+ * Tries the teammate as itself: a test run of its intake automation on its own account, on the caller's draft,
+ * simulated, so nothing is changed or sent. The caller may read the run, and nothing else.
+ */
+export const testIntake = (automation: string, input: { text: string } | { ref: string }) =>
+	postJSON<{ session_id: string }>(`${automations}/${encodeURIComponent(automation)}/test`, input).then((body) => body.session_id);

@@ -193,8 +193,11 @@ export type AgentConfigContent = {
 	instructions?: string;
 	/** Replaces `instructions` during a call. */
 	callInstructions?: string;
-	/** Tools named `owner:tool`, as the tool gateway names them; `on` wins over `off`. */
-	tools?: { off?: string[]; on?: string[] };
+	/**
+	 * Tools named `owner:tool`, as the tool gateway names them. In `deny` mode, the default, `on` wins over `off`; in
+	 * `allow` mode only `on`, and the kept tools, are offered.
+	 */
+	tools?: { mode?: "allow" | "deny"; off?: string[]; on?: string[] };
 	skills?: { off?: string[] };
 	/** One of the model entries the platform allows. Empty keeps the agent's own. */
 	model?: string;
