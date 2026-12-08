@@ -199,7 +199,7 @@ function TaskEditor({ item }: { item: Item }) {
 		onError: (error) => toast(describe(error)),
 	});
 	const work = useMutation({
-		mutationFn: (current: Item) => startConversation(agent, profile, workItemPrompt(current), titleOf(current.title), { ref: workItemRef(item.id) }),
+		mutationFn: (current: Item) => startConversation(agent, profile, workItemPrompt(current), titleOf(current.title), { ref: workItemRef(item.id), about: [workItemRef(item.id)] }),
 		onSuccess: (sessionId) => {
 			refreshSessions();
 			navigate(path(`c/${sessionId}`));

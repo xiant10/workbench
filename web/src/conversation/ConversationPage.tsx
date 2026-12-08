@@ -142,6 +142,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
 					<h1>{title}</h1>
 					{session !== undefined && modules.map(({ id, SessionChip }) => SessionChip !== undefined && <SessionChip key={id} session={session} />)}
 					<span className="spacer" />
+					{session !== undefined && !archived && modules.map(({ id, SessionTools }) => SessionTools !== undefined && <SessionTools key={`${id}-tools`} session={session} agent={agent} />)}
 					<button ref={resultsTrigger} type="button" className="ghost" onClick={() => setResultsOpen(!resultsOpen)} aria-label={t("Results")} aria-expanded={resultsOpen}>
 						<PanelRight size={15} aria-hidden="true" />
 						<span className="label">{t("Results")}</span>

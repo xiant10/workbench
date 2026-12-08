@@ -3,7 +3,7 @@ import { request } from "../lib/api.ts";
 import { useI18n } from "../lib/i18n.tsx";
 import { load, save } from "../lib/storage.ts";
 import { Setting } from "../lib/ui.tsx";
-import { useModules } from "../modules/index.tsx";
+import { nameOf, useModules } from "../modules/index.tsx";
 import { SHORTCUT } from "../kit/command.tsx";
 import { useWorkspace } from "./workspace.ts";
 
@@ -93,7 +93,7 @@ function AutoApplySetting() {
 				.filter((m) => (m.features ?? []).includes("auto_apply") && m.action_prefix)
 				.map((m) => {
 					const known = modules.find((module) => module.id === m.id);
-					return { prefix: m.action_prefix as string, name: t(known?.nav[0]?.label ?? m.id) };
+					return { prefix: m.action_prefix as string, name: t(known === undefined ? m.id : nameOf(known)) };
 				})
 				.sort((a, b) => a.prefix.localeCompare(b.prefix)),
 		[config.modules, modules, t],

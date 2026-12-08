@@ -11,7 +11,7 @@ import { AccountMenu, CONSOLE_APP, Rail, type RailApp, WORKBENCH_APP } from "../
 import { WorkbenchBell } from "./Bell.tsx";
 import { Logo, Menu, Skeleton, useFeedback } from "../lib/ui.tsx";
 import { type AppConversation, appHref, conversationsQuery } from "../modules/fromManifest.tsx";
-import { useModuleNav } from "../modules/index.tsx";
+import { useAllowedAdminTabs, useModuleNav } from "../modules/index.tsx";
 import type { Icon, WorkbenchModule } from "../modules/types.ts";
 import { useNotifications } from "../modules/useNotifications.ts";
 import { LoadMore } from "../lib/paged.tsx";
@@ -205,6 +205,7 @@ export function Sidebar({ open, onClose, onCollapse, onSearch }: Props) {
 	const sessions = useSessions();
 	const archived = useSessions(true);
 	const nav = useModuleNav();
+	const allowedAdmin = useAllowedAdminTabs();
 
 	// A conversation nobody sent anything to stays out, unless it's open or new, as a call that hasn't been spoken into is.
 	const opened = /\/c\/([^/]+)/.exec(useLocation().pathname)?.[1];
@@ -276,7 +277,7 @@ export function Sidebar({ open, onClose, onCollapse, onSearch }: Props) {
 							{available && entry.unread === true && <UnreadBadge module={module} />}
 						</NavLink>
 					))}
-					{isAdmin && (
+					{(isAdmin || allowedAdmin.length > 0) && (
 						<NavLink className="nav-link" to={path("admin")} onClick={onClose}>
 							<UsersRound size={16} aria-hidden="true" />
 							{t("Administration")}

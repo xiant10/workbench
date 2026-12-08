@@ -1,13 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Bot, Sparkles, ChevronLeft, ChevronRight, Columns3, Crown, FileQuestion, ListTodo, LogOut, Plus, Route, Settings, UsersRound, X } from "lucide-react";
+import { Archive, Bot, MessageSquarePlus, Sparkles, ChevronLeft, ChevronRight, Columns3, Crown, FileQuestion, ListTodo, LogOut, Plus, Route, Settings, UsersRound, X } from "lucide-react";
 import { type FormEvent, Fragment, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ApiError } from "../../lib/api.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { LoadMore, usePaged } from "../../lib/paged.tsx";
 import { Avatar, Dialog, Empty, Skeleton, useFeedback } from "../../lib/ui.tsx";
-import { useWorkspace } from "../../shell/workspace.ts";
-import { advanceItem, claimItem, createItem, createWorkGroup, getWorkGroup, type Item, itemsPage, type WorkGroupRole, workGroupsPage, listUnits, putAtStage, putWorkGroupMember, removeWorkGroupMember, type WorkGroup, updateWorkGroup } from "./api.ts";
+import { useRefreshSessions, useWorkspace } from "../../shell/workspace.ts";
+import { createConversation } from "../../lib/agent.ts";
+import { useRecordPanels } from "../index.tsx";
+import { advanceItem, claimItem, createItem, createWorkGroup, getWorkGroup, type Item, itemsPage, type WorkGroupRole, workGroupRef, workGroupsPage, listUnits, putAtStage, putWorkGroupMember, removeWorkGroupMember, type WorkGroup, updateWorkGroup } from "./api.ts";
 import { NewTeamDialog, TeamSetup } from "../agents/Teams.tsx";
 import { setTeammatePaused, type Teammate } from "../agents/teammates.ts";
 import { ArchiveWorkGroupDialog } from "../agents/WindDown.tsx";
@@ -99,15 +101,18 @@ function summary(list: WorkGroup, t: ReturnType<typeof useI18n>["t"], unit: (id:
 	return parts.join(" · ");
 }
 
-type View = "board" | "tasks" | "workflow" | "people";
+/** The page's own views, or the key of a tab another module adds (`recordPanels` on `collab:work_group`). */
+type View = "board" | "tasks" | "workflow" | "people" | (string & {});
 
 export function WorkGroupPage() {
 	const { id = "" } = useParams();
 	const { t, describe } = useI18n();
 	const { toast, confirm } = useFeedback();
-	const { path, me, isAdmin } = useWorkspace();
+	const { path, me, isAdmin, agent, profile } = useWorkspace();
 	const client = useQueryClient();
 	const navigate = useNavigate();
+	const refreshSessions = useRefreshSessions();
+	const panels = useRecordPanels("collab:work_group");
 	const { name: nameOf, unit } = usePeople();
 	const [title, setTitle] = useState("");
 	const [showDone, setShowDone] = useState(false);
@@ -140,6 +145,15 @@ export function WorkGroupPage() {
 	const setRole = useMutation({ mutationFn: ({ user, role }: { user: string; role: WorkGroupRole }) => putWorkGroupMember(id, user, role), onSuccess: refresh, onError: failed });
 	const removeMember = useMutation({ mutationFn: (user: string) => removeWorkGroupMember(id, user), onSuccess: refresh, onError: failed });
 	const archive = useMutation({ mutationFn: (archived: boolean) => updateWorkGroup(id, { archived }), onSuccess: refresh, onError: failed });
+	// A conversation about this work group: its agent reads the group's memory, and nothing of the group is sent as text.
+	const ask = useMutation({
+		mutationFn: () => createConversation(agent, profile, list.data?.name ?? t("New conversation"), { about: [workGroupRef(id)] }),
+		onSuccess: (sessionId) => {
+			refreshSessions();
+			navigate(path(`c/${sessionId}`));
+		},
+		onError: failed,
+	});
 	const leave = useMutation({
 		mutationFn: () => removeWorkGroupMember(id, me.user_id),
 		onSuccess: () => {
@@ -239,7 +253,9 @@ export function WorkGroupPage() {
 		{ id: "tasks", label: t("Tasks"), icon: ListTodo, count: open.length },
 		...(workflow !== undefined || isOwner ? [{ id: "workflow" as View, label: t("Workflow and charter"), icon: Route }] : []),
 		{ id: "people", label: t("People"), icon: UsersRound, count: members.length },
+		...(mine !== undefined || isAdmin ? panels.map((panel) => ({ id: panel.key, label: t(panel.label), icon: panel.icon })) : []),
 	];
+	const panel = panels.find((each) => each.key === view);
 	const addForm = !isArchived && (
 		<form className="add-row" onSubmit={submit}>
 			<input value={title} maxLength={300} placeholder={workflow?.auto_start === true && first !== undefined ? t("Add a task: it starts at {stage}", { stage: first.name }) : t("Add a task")} aria-label={t("Add a task")} onChange={(event) => setTitle(event.target.value)} />
@@ -307,6 +323,12 @@ export function WorkGroupPage() {
 						</p>
 					)}
 				</div>
+				{!isArchived && (
+					<button type="button" className="ghost" disabled={ask.isPending || list.data === undefined} onClick={() => ask.mutate()}>
+						<MessageSquarePlus size={15} aria-hidden="true" />
+						{t("Ask about this work group")}
+					</button>
+				)}
 				{isOwner && !isArchived && (
 					<button type="button" className="ghost" onClick={() => setEditing(true)}>
 						<Settings size={15} aria-hidden="true" />
@@ -444,6 +466,7 @@ export function WorkGroupPage() {
 					)}
 				</section>
 			)}
+			{panel !== undefined && (mine !== undefined || isAdmin) && list.data !== undefined && <panel.Panel id={id} name={list.data.name} member={mine !== undefined} owner={isOwner} />}
 			{editing && list.data !== undefined && <WorkGroupSettings list={list.data} onArchive={() => { setEditing(false); askArchive(); }} onClose={() => setEditing(false)} onSaved={refresh} />}
 			{archiving && list.data !== undefined && <ArchiveWorkGroupDialog list={list.data} onArchive={() => archive.mutateAsync(true)} onClose={() => setArchiving(false)} />}
 		</div>

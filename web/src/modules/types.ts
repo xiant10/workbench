@@ -46,7 +46,35 @@ export type AdminTab = "people" | "organization" | "roles" | "agents" | "securit
  * in `after`, or with the tenant's data before Activity. A module page that's already in the menu, such as a library,
  * stays there and gets no tab: Administration holds settings, not a second copy of a page.
  */
-export type ModuleAdmin = { Settings: ComponentType } & ({ joins: AdminTab } | { label: string; icon: LucideIcon; id?: string; after?: AdminTab });
+export type ModuleAdmin = {
+	Settings: ComponentType;
+	/**
+	 * Whether this person may open the tab although they aren't a tenant admin, as the module answers, such as for its
+	 * curators. Administration then shows them this tab alone. Only a hint: the module still refuses.
+	 */
+	allowed?(): Promise<boolean>;
+} & ({ joins: AdminTab } | { label: string; icon: LucideIcon; id?: string; after?: AdminTab });
+
+/**
+ * What a module adds to another module's record page, as a tab or a section, such as memory on a work group's page.
+ * `on` is the record's type, `<module>:<type>` (`collab:work_group`), or `auth:account` for an agent teammate's page.
+ * The host page passes what it knows of the viewer; the panel still asks its module, which still checks.
+ */
+export type RecordPanel = { on: string; key: string; label: string; icon: LucideIcon; Panel: ComponentType<RecordPanelProps> };
+
+export type RecordPanelProps = {
+	/** The record's ID, such as `wg_1` or `acc_builder`. */
+	id: string;
+	/** Its name, where the page has one. */
+	name?: string;
+	/** The viewer is on the record, such as a work group's member. */
+	member: boolean;
+	/** The viewer owns or answers for the record, such as a work group's owner. */
+	owner: boolean;
+};
+
+/** A draft or a Done-for-you entry of this module, for a line the module adds to its card, such as where it goes. */
+export type DraftNoteProps = { action: string; params?: Record<string, unknown>; object?: string; done: boolean };
 
 /** Something a new tenant needs from its admin, shown on Home until it's done. `check` asks the module, so it can't drift from what's true. */
 export type SetupStep = {
@@ -66,6 +94,8 @@ export type SearchHit = { key: string; label: string; to: string; hint?: string 
 export type WorkbenchModule = {
 	/** The ID in its manifest, and in `MODULE_URLS`. */
 	id: string;
+	/** Its name, in English, for a module with no menu entry to take it from. */
+	label?: string;
 	/** The manifest's major version this code was written for. Any other hides the module. */
 	apiVersion: number;
 	/** "role" hides it from anyone holding no business role in it. Leave it out where every member has some use for it. Only a hint: the module still refuses. */
@@ -101,6 +131,12 @@ export type WorkbenchModule = {
 	SessionChip?: ComponentType<{ session: SessionInfo }>;
 	/** A card on Settings, for this person's own use of the module. */
 	PersonalSettings?: ComponentType;
+	/** Tabs or sections this module adds to other modules' record pages. */
+	recordPanels?: RecordPanel[];
+	/** A line on its drafts' and Done-for-you cards, such as where a draft goes and what happens on confirming. */
+	DraftNote?: ComponentType<DraftNoteProps>;
+	/** Controls in a conversation's header, such as a switch kept in the session's metadata, and what they show. */
+	SessionTools?: ComponentType<{ session: SessionInfo; agent: string }>;
 	/**
 	 * The page for a conversation whose replica is gone (`detached`, the workspace's `contracts/sessions/`), from a
 	 * module that keeps such conversations. The shell uses the first module that has one.

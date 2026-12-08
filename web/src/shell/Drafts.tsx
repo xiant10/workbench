@@ -79,11 +79,13 @@ function DoneCard({ client, item, showRecord }: { client: OntologyClient; item: 
 	const canUndo = undoable(entry) && !conflict;
 	const page = entry.object ? recordPage(modules, entry.object) : undefined;
 	const label = actionLabel(descriptor, entry.action, language);
+	const Note = modules.find((m) => m.id === item.module)?.DraftNote;
 	return (
 		<article className="card ontology-proposal" aria-label={label}>
 			<p className="ontology-type">{t("Done by your assistant {when}", { when: ago(Date.parse(entry.created_at)) })}</p>
 			<h3>{label}</h3>
 			{showRecord && entry.object && <RefChip reference={entry.object} resolved={item.resolved} descriptor={descriptor} href={page && path(page)} />}
+			{Note !== undefined && <Note action={entry.action} {...(entry.object === undefined ? {} : { object: entry.object })} done />}
 			{conflict ? (
 				<p className="inline-error" role="alert">
 					{t("This can't be undone now: someone else is on it, or something since depends on it.")}
@@ -179,6 +181,7 @@ function DraftCard({ client, draft, showRecord, inGroup = false, stale: startSta
 	const queryClient = useQueryClient();
 	const [stale, setStale] = useState<number | undefined>(startStale);
 	const Person = modules.find((m) => m.PersonName !== undefined)?.PersonName;
+	const Note = modules.find((m) => m.id === draft.module)?.DraftNote;
 	// A confirmed draft can change anything on screen, such as the task it sent.
 	const done = () => void queryClient.invalidateQueries();
 	const confirm = useMutation({
@@ -210,6 +213,7 @@ function DraftCard({ client, draft, showRecord, inGroup = false, stale: startSta
 					);
 				})}
 			</dl>
+			{Note !== undefined && <Note action={proposal.action} params={proposal.params} {...(proposal.object === undefined ? {} : { object: proposal.object })} done={false} />}
 			{stale !== undefined && (
 				<p className="inline-error" role="alert">
 					{t("This changed since it was drafted. Check it, then confirm anyway or dismiss it.")}

@@ -6,6 +6,7 @@ import { useMemberName } from "../../admin/members.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Dialog, Empty, Setting, Skeleton } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
+import { useRecordPanels } from "../index.tsx";
 import { getWorkGroup, listItems, workItemOf } from "../collab/api.ts";
 import { AgentWorkBadge, agentOn, useAgentWork } from "../collab/agentWork.tsx";
 import { StageChip } from "../collab/team.tsx";
@@ -172,6 +173,7 @@ export function TeammatePage() {
 	const client = useQueryClient();
 	const navigate = useNavigate();
 	const nameOf = useMemberName();
+	const panels = useRecordPanels("auth:account");
 	const view = useQuery({ queryKey: ["teammate", id], queryFn: () => getTeammate(id), enabled: isAdmin });
 	const teammate = view.data?.teammate;
 	const parts = useQuery({ queryKey: ["teammate-parts", teammate?.account], queryFn: () => partsOf(teammate!.account), enabled: teammate !== undefined });
@@ -276,6 +278,10 @@ export function TeammatePage() {
 			{!removed && automation?.target === "external" && <RunnerCard automation={automation.id} />}
 			{!removed && <TeammateInstructions id={id} view={view.data} onPublished={refresh} />}
 			{!removed && <WhoMaySend account={teammate.account} onSaved={refresh} />}
+			{/* Only tenant admins open this page, and they answer for every agent account. */}
+			{panels.map((panel) => (
+				<panel.Panel key={`${panel.module}:${panel.key}`} id={teammate.account} name={teammate.title} member owner />
+			))}
 			<div className="card">
 				<h2>{t("Recent runs")}</h2>
 				{(firings.data?.firings ?? []).length === 0 ? (

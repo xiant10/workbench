@@ -5,7 +5,7 @@ import { Fragment, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useI18n } from "../lib/i18n.tsx";
 import { CopyButton, Dialog, Empty, Setting, Skeleton, useFeedback } from "../lib/ui.tsx";
-import { adminsOf, ModuleGate, useModuleMenu, useModules } from "../modules/index.tsx";
+import { adminsOf, ModuleGate, useAllowedAdminTabs, useModuleMenu, useModules } from "../modules/index.tsx";
 import type { AdminTab } from "../modules/types.ts";
 import { useWorkspace } from "../shell/workspace.ts";
 import { useFailure, useMemberName } from "./members.ts";
@@ -64,6 +64,8 @@ export function AdminPage() {
 	const asked = params.get("tab") ?? "";
 	const tab = tabs.some((item) => item.id === asked) ? asked : "people";
 	const moduleTab = ownTabs.find(({ tabId }) => tabId === tab);
+	const allowed = useAllowedAdminTabs();
+	if (!isAdmin && allowed.length > 0) return <AllowedTabs tabs={allowed} />;
 	if (!isAdmin) {
 		return (
 			<div className="page">
@@ -104,6 +106,37 @@ export function AdminPage() {
 					</ModuleGate>
 				</section>
 			)}
+		</div>
+	);
+}
+
+/**
+ * Administration for someone who isn't a tenant admin, such as a module's curator: only the tabs their modules let
+ * them open, and nothing of the tenant's own.
+ */
+function AllowedTabs({ tabs }: { tabs: ReturnType<typeof useAllowedAdminTabs> }) {
+	const { t } = useI18n();
+	const [params, setParams] = useSearchParams();
+	const asked = params.get("tab") ?? "";
+	const current = tabs.find(({ tabId }) => tabId === asked) ?? tabs[0];
+	if (current === undefined) return null;
+	return (
+		<div className="page admin">
+			<header className="page-head">
+				<h1>{t("Administration")}</h1>
+			</header>
+			<div className="tabs" role="tablist" onKeyDown={navigateOptions} aria-label={t("Administration")}>
+				{tabs.map(({ tabId, admin }) => (
+					<button key={tabId} type="button" role="tab" tabIndex={current.tabId === tabId ? 0 : -1} aria-selected={current.tabId === tabId} className={current.tabId === tabId ? "tab active" : "tab"} onClick={() => setParams({ tab: tabId })}>
+						<admin.icon size={14} aria-hidden="true" /> {t(admin.label)}
+					</button>
+				))}
+			</div>
+			<section className="admin-section always">
+				<ModuleGate key={current.tabId} id={current.moduleId} label={current.admin.label}>
+					<current.admin.Settings />
+				</ModuleGate>
+			</section>
 		</div>
 	);
 }

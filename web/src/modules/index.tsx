@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { CircleAlert, LockKeyhole } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import { Navigate, useParams } from "react-router-dom";
@@ -7,15 +7,16 @@ import { load, save } from "../lib/storage.ts";
 import { Empty } from "../lib/ui.tsx";
 import { type AppConfig, configQuery, useWorkspace } from "../shell/workspace.ts";
 import { knowledge } from "./knowledge/module.tsx";
+import { memory } from "./memory/module.tsx";
 import { agents } from "./agents/module.tsx";
 import { automations } from "./automations/module.tsx";
 import { collab } from "./collab/module.tsx";
 import { sessions } from "./sessions/module.tsx";
 import { appHref, appUrl, moduleFromManifest, type ModuleManifest } from "./fromManifest.tsx";
-import type { ModuleAdmin, ModuleNav, ResultAction, WorkbenchModule } from "./types.ts";
+import type { ModuleAdmin, ModuleNav, RecordPanel, ResultAction, WorkbenchModule } from "./types.ts";
 
 /** The modules this build ships, in menu order. A deployment turns them on through `MODULE_URLS`. */
-const compiled: WorkbenchModule[] = [collab, automations, knowledge, sessions, agents];
+const compiled: WorkbenchModule[] = [collab, automations, knowledge, memory, sessions, agents];
 
 /** Every route a module could own. A tenant without the module falls back to Home. */
 export const moduleRoutes = compiled.flatMap((module) => module.routes.map((route) => ({ ...route, element: <ModuleGate id={module.id}>{route.element}</ModuleGate> })));
@@ -79,8 +80,9 @@ function stateOf(module: WorkbenchModule, config: AppConfig, isAdmin: boolean): 
 	return found === undefined ? "unavailable" : "available";
 }
 
-function nameOf(module: WorkbenchModule): string {
-	return module.nav[0]?.label ?? module.id;
+/** A module's name, in English: its own, or its first menu entry's. */
+export function nameOf(module: WorkbenchModule): string {
+	return module.label ?? module.nav[0]?.label ?? module.id;
 }
 
 /**
@@ -161,6 +163,34 @@ export function useModuleNav(): { module: WorkbenchModule; entry: ModuleNav; ava
 		const shown = (module: WorkbenchModule, entry: ModuleNav) => isAdmin || (entry.adminOnly !== true && (entry.moduleAdmin !== true || administers(config, module.id)));
 		return menu.flatMap(({ module, available }) => module.nav.filter((entry) => shown(module, entry)).map((entry) => ({ module, entry, available })));
 	}, [menu, isAdmin, config]);
+}
+
+/** What working modules add to a record page of type `on`, such as `collab:work_group`. */
+export function useRecordPanels(on: string): (RecordPanel & { module: string })[] {
+	const modules = useModules();
+	return useMemo(() => modules.flatMap((module) => (module.recordPanels ?? []).filter((panel) => panel.on === on).map((panel) => ({ ...panel, module: module.id }))), [modules, on]);
+}
+
+/**
+ * Administration's own module tabs that this person may open though they aren't a tenant admin, as each module
+ * answers; none while they're being asked, and none for a tenant admin, who sees every tab anyway.
+ */
+export function useAllowedAdminTabs(): { tabId: string; moduleId: string; admin: Extract<ModuleAdmin, { label: string }> }[] {
+	const { isAdmin, tenant } = useWorkspace();
+	const modules = useModules();
+	const offered = useMemo(
+		() =>
+			isAdmin
+				? []
+				: modules.flatMap((module) =>
+						adminsOf(module).flatMap((admin) => ("label" in admin && admin.allowed !== undefined ? [{ tabId: admin.id ?? module.id, moduleId: module.id, admin }] : [])),
+					),
+		[isAdmin, modules],
+	);
+	const answers = useQueries({
+		queries: offered.map((entry) => ({ queryKey: ["admin-allowed", tenant, entry.tabId], queryFn: () => entry.admin.allowed?.() ?? Promise.resolve(false), retry: false, staleTime: 60_000 })),
+	});
+	return offered.filter((_, index) => answers[index]?.data === true);
 }
 
 /** The first module offering an action on an agent's reply. */

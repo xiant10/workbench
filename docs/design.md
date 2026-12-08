@@ -145,13 +145,14 @@ The composer is the emphasis because it carries the state of the work. Send beco
 | Live call | A call bar over the same conversation, with state, live caption, mute and end. It starts from the composer, on Home as a new conversation. The call belongs to the shell, so it goes on while the person opens other pages, where the bar shows with a way back. A conversation started by voice takes its title from the first thing said, and one that ends with nothing said is deleted |
 | Search | Conversation titles first. Full-text search needs a transcript index, so it comes later |
 | Tasks and inbox | Offers, then owned, sent and collaborating tasks, work groups (collab's) and a work group view, from milestone 4. See [Teams and hand-offs](#teams-and-hand-offs) |
-| Settings | Language, theme, tenant, browser notifications. Account security links to the auth service's `/v1/account`. Admins get links to Administration, and platform admins to the platform console |
-| Administration | Tenant admins only. See "Administration" below |
+| Settings | Language, theme, tenant, browser notifications, and a module's own cards, such as 记忆 (Memory). Account security links to the auth service's `/v1/account`. Admins get links to Administration, and platform admins to the platform console |
+| Administration | Tenant admins, and someone a module lets open its own tab, such as a memory curator. See "Administration" below |
+| Memory | Spread over the pages it's about, not a menu entry. See [Memory](#memory) |
 | No tenant | An account in no tenant, such as a platform admin's, can't open anything here. It gets a page saying to ask for an invitation, a link to the console for a platform admin, and Sign out |
 
 ### Administration
 
-Everything a tenant admin runs is on one page, `/t/<tenant>/admin`. The auth service's `/admin` sends tenant admins to `/admin` here, which opens their active tenant's page. The sidebar shows the entry to admins only, and every call is still decided by the auth service or the module.
+Everything a tenant admin runs is on one page, `/t/<tenant>/admin`. The auth service's `/admin` sends tenant admins to `/admin` here, which opens their active tenant's page. The sidebar shows the entry to admins, and to someone a module's own tab lets in (`allowed` on its `admin`, such as memory's curators), who then sees that tab alone. Every call is still decided by the auth service or the module.
 
 The page holds settings, not second copies of pages already in the menu: the Knowledge library and the Skills library open from the sidebar only. Its tabs come in four groups, set apart by a thin divider: People, Organization and Roles; Security and Partner sign-in; Agents and Model keys; then a module's own tabs, such as Data, and Activity last.
 
@@ -163,6 +164,7 @@ The page holds settings, not second copies of pages already in the menu: the Kno
 | Agents | Which of the platform's agents this tenant uses, and its default; an agent reached only through its own app, such as a module's own agent, is listed without a switch. Each agent opens its page, `/t/<tenant>/agents/<agent>`: its access, links to its skills and connectors, and **Customize**, where the platform allows it, with Instructions (and the short text for calls), Tools by owning module, Skills, Model and History tabs, a private test chat on the admin's draft, Publish with a reason, Revert and Reset ([`t10-agent-control/docs/tenant-agents.md`](../../t10-agent-control/docs/tenant-agents.md)). Agents working for someone now, each with Stop. Proposed: a reason on each change, the automations that use an agent before it's turned off, and the platform's changes that affect this tenant | `t10-agent-control` as module `agents`, the auth service's grants, and `t10-automations` |
 | Security | Require a second factor. You can't turn it on without one yourself | Auth service |
 | Partner sign-in (合作伙伴登录) | Only where `auth-server` serves partner sign-in: it answers `404` for the adapter list when `AUTH_PARTNERS` is off, and the tab stays hidden. Partners the tenant trusts, 启用 or 已停用, each with its launch URL and, for an adapter that starts at the partner, its callback URL to copy. The form draws each adapter's settings from `auth-server`'s description (label in the reader's language, type, required, secret), so a new adapter needs no Workbench change. A secret shows only 已设置 and when, with an empty field to replace it. Then the rule for new users, allowed email domains, required claims, trusting the partner's second factor, and the claim map under 高级. A refusal shows beside the field it names. 检查配置 shows what the partner's check found, or the setting to fix. 关联账号 links a member to the partner's subject, and removes a link after a confirmation. A change `auth-server` answers `mfa_needed` asks to sign in again with a second factor (`/auth/login?stepup=1`), keeps the change in the tab's session storage meanwhile, and sends it once on return | Auth service, through `/api/org/<tenant>/partners` and `partner-adapters` |
+| 组织记忆 (Org memory) | The org's memory for curators (`memory:curate`): records with add, edit, pin, retire and restore, and 待审核建议 (Suggestions to review). Tenant admins also get 记忆设置 (Memory settings): each scope on or off, the limits, the context budget, auto-apply for personal memory, and counts of records per scope, never their text. Curators who aren't admins see this tab alone | `t10-memory` as module `memory` |
 | A module's own tab | A module with many settings. It sits after the built-in tab it names in `after` (Model keys after Agents), or in the last group before Activity (Data). Where its module is down, the tab says so by its own name | That module |
 | Activity | The tenant's audit log. Proposed: one timeline with its agent setting changes and the platform's changes that affect it, combined by the shared fields in `contracts/audit/`, with names looked up at the auth service | Auth service, and `t10-agent-control` |
 
@@ -441,7 +443,11 @@ web/src/modules/       the module list, and one folder per business module
 web/src/admin/         Administration, for tenant admins
 web/src/modules/collab/  people's work, from t10-collab
 web/src/modules/agents/  a tenant's agent settings, from t10-agent-control
+web/src/modules/knowledge/  knowledge bases and documents, from t10-knowledge
+web/src/modules/memory/  personal, team and org memory, from t10-memory
 ```
+
+The compiled modules, in menu order: `collab`, `automations`, `knowledge`, `memory` (no menu entry), `sessions`, `agents`.
 
 ### Backend routes
 
@@ -735,3 +741,21 @@ An assistant acting for a person drafts what other people would see, such as sen
 - `shell/Drafts.tsx` draws them, naming no module. A person in a draft, an `auth:user:` reference, is named by the first module with a `PersonName` component, which collab provides from its directory.
 
 **Done for you** (已为您完成), under it, is what an assistant already did for the person. From a module whose manifest lists `auto_apply` it's everything an agent did through `<prefix>_act` in the last 7 days, from its `GET /v1/done`, including what it applied without asking because the person let it (Settings, **Let your assistant act without asking**, 允许助手直接执行，无需确认, one switch per such module, kept by `auth-server`); from a module that lists only `ontology`, only what can still be undone, from its `GET /v1/undo`. Each card has what it did and the record, and **Undo** (撤销) with until when while it can be undone; otherwise it says it can't be undone (此项无法撤销). Only what an agent did is listed: what the person did, themselves or by confirming a draft, isn't. A record's page shows those about it. When the module refuses with `undo_conflict` (in collab, someone else is on the task now), the card says it can't be undone and keeps everything as it is. The assistant's own tool result carries the undo too, but the agent contract sends no tool results to the chat, so the module's list is where the person finds it.
+
+## Memory
+
+`web/src/modules/memory` shows t10-memory (module `memory`, its `docs/api.md`) where each memory is about, through module hooks the shell, collab and agents pages draw without naming memory. Each part is hidden while the module doesn't answer.
+
+| Where | What | Hook |
+| --- | --- | --- |
+| Settings → 记忆 (Memory) | The person's own records with kind, text, pin, expiry, when and where each came from, and a link to its source conversation while it's listed. Add, edit, pin, forget, Export (`GET /v1/me/memory/export`), 全部删除 (Delete all) after a confirmation saying conversations are kept, and the switches 使用我的记忆 (Use my memory) and 保存新记忆 (Save new memories) | `PersonalSettings` |
+| A work group's 记忆 tab | The team's active records, filterable by kind, and an add form for members. Owners, as the work group's own data says, also get 待审核建议 with Accept and Reject, and edit, pin, retire and restore any record; other members edit and retire only what they added, and see their own open suggestions | `recordPanels` on `collab:work_group` |
+| Administration → 组织记忆 | See [Administration](#administration) | `admin` with `allowed` |
+| An agent teammate's page | 记忆 (Memory), for tenant admins, who alone open that page: its records with Forget and its suggestions for itself with Accept and Reject. Its manager reaches the same list at `memory/agents/<account>`, from Home | `recordPanels` on `auth:account` |
+| Home | 记忆建议待审核 (Memory suggestions to review) in Needs you, with the count from `GET /v1/suggestions`, none at 0. It opens `memory/review`: each suggestion by where it goes, with Accept and Reject, each place linking to its team's tab, the org's tab or the agent's page | `HomeRows` |
+| For you to confirm, Done for you | Which memory a draft or done item goes to (我的记忆, the team's name, or 组织记忆), the record's exact text where the card doesn't show it, and, for a draft to the org from someone who isn't a curator (`GET /v1/settings`), that a curator will review it | `DraftNote` |
+| A conversation | 不使用记忆 (Don't use memory), pressed while the session's `metadata.memory` is `"off"`, sent with `session.update {metadata}`; the header then says 记忆已关闭 (Memory is off) | `SessionTools` |
+
+A conversation started from a task (Work on this with my agent) or a work group (Ask about this work group) carries `metadata.about: ["collab:work_item:<id>"]` or `["collab:work_group:<id>"]`, which memory reads to bring in that work group's memory for its members.
+
+Tests: `modules/memory/memory.test.ts` runs the spec's scenarios against a fake t10-memory behind `fetch`; `e2e/memory.spec.ts` runs the screens against fakes of memory, collab and the agent.

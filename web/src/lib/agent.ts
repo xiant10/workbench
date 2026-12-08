@@ -14,8 +14,11 @@ export type SessionInfo = {
 	/** `ref` is `<module>:<type>:<id>`. `workItemId` is what older sessions hold. */
 	/** What this session's harness supports. Older harnesses don't say, and support everything. */
 	capabilities?: string[];
-	/** `skillDraft` marks a skill editor's private test conversation. */
-	metadata?: { title?: string; pinned?: boolean; ref?: string; workItemId?: string; skillDraft?: string };
+	/**
+	 * `skillDraft` marks a skill editor's private test conversation. `about` holds the records it was started from, such
+	 * as `collab:work_item:<id>`, at most 5; `memory: "off"` keeps it out of memory.
+	 */
+	metadata?: { title?: string; pinned?: boolean; ref?: string; workItemId?: string; skillDraft?: string; about?: string[]; memory?: "on" | "off" } & Record<string, unknown>;
 	/** Nothing has been sent to it yet, as the agent contract says. Older harnesses don't say. */
 	empty?: boolean;
 };
@@ -108,7 +111,7 @@ export function titleOf(text: string): string {
 }
 
 /** A conversation with nothing said yet, as one that starts with a call is. */
-export async function createConversation(agent: string, profile: string, title: string, metadata: Record<string, string> = {}): Promise<string> {
+export async function createConversation(agent: string, profile: string, title: string, metadata: Record<string, unknown> = {}): Promise<string> {
 	const { sessionId } = await rpc<{ sessionId: string }>(agent, "session.create", { profile, metadata: { ...metadata, title } });
 	return sessionId;
 }
@@ -118,7 +121,7 @@ export async function startConversation(
 	profile: string,
 	input: PromptInput,
 	title: string,
-	metadata: Record<string, string> = {},
+	metadata: Record<string, unknown> = {},
 	text?: string,
 ): Promise<string> {
 	const sessionId = await createConversation(agent, profile, title, metadata);

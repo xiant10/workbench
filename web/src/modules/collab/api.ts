@@ -286,6 +286,9 @@ const REF_PREFIX = "collab:work_item:";
 /** The reference to a work item, as other modules and agent sessions hold it. */
 export const workItemRef = (id: string) => `${REF_PREFIX}${id}`;
 
+/** The reference to a work group, as other modules and agent sessions hold it. */
+export const workGroupRef = (id: string) => `collab:work_group:${id}`;
+
 /** The work item a reference names, if it names one. */
 export const workItemOf = (ref: string | undefined) => (ref?.startsWith(REF_PREFIX) ? ref.slice(REF_PREFIX.length) : undefined);
 
