@@ -9,7 +9,7 @@ const question = (id: string, asker: string, to: string, seconds: number, rest: 
 const none = { comments: [], moreComments: false, events: [], moreEvents: false, questions: [] };
 
 describe("activity", () => {
-	it("puts comments, hand-offs and questions in time order, without comment or question event lines", () => {
+	it("puts comments, hand-offs and questions newest first, without comment or question event lines", () => {
 		const entries = activity({
 			...none,
 			comments: [comment("c1", "lead", 0), comment("c2", "reviewer", 120)],
@@ -22,17 +22,18 @@ describe("activity", () => {
 			],
 			questions: [question("q1", "builder", "lead", 10, { state: "answered", answer: "Yes", answered_by: "lead", answered_at: at(20) })],
 		});
-		expect(entries.map((entry) => `${entry.kind}:${entry.key}`)).toEqual(["event:e0", "comment:c1", "question:q1", "handoff:e4", "comment:c2"]);
+		expect(entries.map((entry) => `${entry.kind}:${entry.key}`)).toEqual(["comment:c2", "handoff:e4", "question:q1", "comment:c1", "event:e0"]);
 	});
 
 	it("puts its maker's comment inside a hand-off, past their own small changes", () => {
 		const entries = activity({
 			...none,
 			comments: [comment("report", "builder", 40)],
-			events: [event("link", "builder", "link.added", 41), event("move", "builder", "workflow.moved", 41, { from_stage: "build" })],
+			// As collab sends them, newest first: the link, then the move at the same instant.
+			events: [event("move", "builder", "workflow.moved", 41, { from_stage: "build" }), event("link", "builder", "link.added", 41)],
 		});
-		expect(entries.map((entry) => entry.kind)).toEqual(["changes", "handoff"]);
-		const move = entries[1];
+		expect(entries.map((entry) => entry.kind)).toEqual(["handoff", "changes"]);
+		const move = entries[0];
 		expect(move?.kind === "handoff" && move.report?.id).toBe("report");
 	});
 
@@ -42,9 +43,9 @@ describe("activity", () => {
 			comments: [comment("report", "builder", 0), comment("other", "lead", 10)],
 			events: [event("move", "builder", "workflow.moved", 20, { from_stage: "build" })],
 		});
-		expect(between.map((entry) => entry.key)).toEqual(["report", "other", "move"]);
+		expect(between.map((entry) => entry.key)).toEqual(["move", "other", "report"]);
 		const old = activity({ ...none, comments: [comment("report", "builder", 0)], events: [event("move", "builder", "workflow.moved", 301, { from_stage: "build" })] });
-		expect(old.map((entry) => entry.key)).toEqual(["report", "move"]);
+		expect(old.map((entry) => entry.key)).toEqual(["move", "report"]);
 	});
 
 	it("joins one person's small changes in a row", () => {
@@ -52,19 +53,46 @@ describe("activity", () => {
 			...none,
 			events: [event("a", "builder", "link.added", 0), event("b", "builder", "collaborator.added", 1), event("c", "lead", "link.added", 2)],
 		});
-		expect(entries.map((entry) => (entry.kind === "changes" ? entry.events.map((each) => each.id).join("+") : entry.key))).toEqual(["a+b", "c"]);
+		expect(entries.map((entry) => (entry.kind === "changes" ? entry.events.map((each) => each.id).join("+") : entry.key))).toEqual(["c", "a+b"]);
 	});
 
-	it("shows nothing later than the last loaded entry of a list that has more", () => {
+	it("shows nothing older than the oldest loaded entry of a list that has more", () => {
+		// Lists come newest first. Comments have older ones not loaded; events are all here.
 		const sources = {
 			...none,
-			comments: [comment("c1", "lead", 0), comment("c2", "lead", 100)],
+			comments: [comment("c2", "lead", 200), comment("c1", "lead", 100)],
 			moreComments: true,
-			events: [event("e1", "lead", "item.created", -1), event("e2", "lead", "item.updated", 200)],
-			questions: [question("late", "builder", "lead", 150)],
+			events: [event("e2", "lead", "item.updated", 300), event("e1", "lead", "item.created", -1)],
+			questions: [question("early", "builder", "lead", 50), question("late", "builder", "lead", 150)],
 		};
 		expect(cutoff(sources)).toBe(Date.parse(at(100)));
-		expect(activity(sources).map((entry) => entry.key)).toEqual(["e1", "c1", "c2"]);
+		expect(activity(sources).map((entry) => entry.key)).toEqual(["e2", "c2", "late", "c1"]);
+	});
+
+	it("takes the later floor when both lists have more", () => {
+		const sources = {
+			...none,
+			comments: [comment("c2", "lead", 200), comment("c1", "lead", 100)],
+			moreComments: true,
+			events: [event("e2", "lead", "item.updated", 300), event("e1", "lead", "item.updated", 150)],
+			moreEvents: true,
+		};
+		expect(cutoff(sources)).toBe(Date.parse(at(150)));
+		expect(activity(sources).map((entry) => entry.key)).toEqual(["e2", "c2", "e1"]);
+	});
+
+	it("shows a hand-off without its report until the report loads, then folds it in", () => {
+		const move = event("move", "builder", "workflow.moved", 101, { from_stage: "build" });
+		// The hand-off is the oldest event loaded, and older events wait: its report, a second earlier, is below the floor.
+		const first = activity({ ...none, comments: [comment("later", "lead", 200), comment("report", "builder", 100)], events: [move], moreEvents: true });
+		expect(first.map((entry) => entry.key)).toEqual(["later", "move"]);
+		const handoff = first[1];
+		expect(handoff?.kind).toBe("handoff");
+		expect(handoff?.kind === "handoff" ? handoff.report : "none").toBeUndefined();
+		const all = activity({ ...none, comments: [comment("later", "lead", 200), comment("report", "builder", 100)], events: [move] });
+		expect(all.map((entry) => entry.key)).toEqual(["later", "move"]);
+		const folded = all[1];
+		expect(folded?.kind === "handoff" && folded.report?.id).toBe("report");
 	});
 });
 
@@ -79,6 +107,17 @@ describe("stageActors", () => {
 				event("r2", "reviewer-b", "workflow.moved", 4, { from_stage: "review", to_stage: "ship-eu", when: "EU" }),
 			]),
 		).toEqual({ build: "builder-2", review: "reviewer-b" });
+	});
+
+	it("names the same people whichever order the events come in", () => {
+		const moves = [
+			event("b1", "builder", "workflow.moved", 1, { from_stage: "build", to_stage: "review" }),
+			event("r1", "reviewer-a", "workflow.moved", 2, { from_stage: "review", to_stage: "build", result: "changes" }),
+			event("b2", "builder-2", "workflow.moved", 3, { from_stage: "build", to_stage: "review" }),
+		];
+		const oldestFirst = stageActors(moves);
+		expect(stageActors([...moves].reverse())).toEqual(oldestFirst);
+		expect(oldestFirst).toEqual({ build: "builder-2", review: "reviewer-a" });
 	});
 });
 

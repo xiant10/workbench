@@ -43,6 +43,11 @@ const questions = [
 	{ id: "q1", item_id: "wi1", asker: "acc_builder", to: "usr_mei", first_to: "usr_mei", question: "Should sum() skip values that aren't numbers?", answer: "Yes: skip anything that isn't a number.", answered_by: "usr_mei", state: "answered", asked_at: at(1), answered_at: at(2) },
 ];
 
+/** A list as collab returns it for this request: reversed when asked newest first. */
+function newestFirst<T>(url: URL, list: T[]): T[] {
+	return url.searchParams.get("order") === "desc" ? [...list].reverse() : list;
+}
+
 async function collab(page: Page) {
 	await mock(page);
 	const asked: string[] = [];
@@ -51,8 +56,9 @@ async function collab(page: Page) {
 		const path = url.pathname.replace("/api/modules/collab", "");
 		if (path === "/work-items/wi1") return route.fulfill({ json: onFlow });
 		if (path === "/work-items/wi2") return route.fulfill({ json: offFlow });
-		if (path === "/work-items/wi1/events") return route.fulfill({ json: { events, next_cursor: "" } });
-		if (path === "/work-items/wi1/comments") return route.fulfill({ json: { comments, next_cursor: "" } });
+		// Workbench reads a task's comments and events newest first.
+		if (path === "/work-items/wi1/events") return route.fulfill({ json: { events: newestFirst(url, events), next_cursor: "" } });
+		if (path === "/work-items/wi1/comments") return route.fulfill({ json: { comments: newestFirst(url, comments), next_cursor: "" } });
 		if (path === "/work-items/wi1/handoffs") return route.fulfill({ json: { handoffs } });
 		if (path === "/work-items/wi1/questions") return route.fulfill({ json: { questions } });
 		if (path.match(/^\/work-items\/wi2\/(events|comments)$/)) return route.fulfill({ json: { events: [], comments: [], next_cursor: "" } });
@@ -87,6 +93,13 @@ test("a work group task tells who did what, and keeps the answered question", as
 	await page.setViewportSize({ width: 1440, height: 1600 });
 	await page.goto("/t/demo/tasks/wi1");
 	const activity = page.getByTestId("activity");
+
+	// Newest first: Tester's pass to Approve leads, the task's creation ends it, and the comment box is above them all.
+	await expect(activity.locator(".timeline-entry").first()).toContainText("Test → Approve");
+	await expect(activity.locator(".timeline-entry").last()).toContainText("Created");
+	const box = await page.locator(".task-activity .comment-box").boundingBox();
+	const first = await activity.locator(".timeline-entry").first().boundingBox();
+	expect(box !== null && first !== null && box.y < first.y).toBe(true);
 
 	// The answered question stays, with who asked whom and the answer, and never says "you" to a lead who wasn't asked.
 	const question = activity.locator('[data-kind="question"]');
@@ -123,4 +136,97 @@ test("a task off the workflow names no stage holders", async ({ page }) => {
 	await expect(page.getByText("Not on this work group's workflow.")).toBeVisible();
 	await expect(page.locator(".task-workflow .flow-node").first()).toBeVisible();
 	await expect(page.locator(".task-workflow .flow-holders")).toHaveCount(0);
+});
+
+// A long task, two pages of each list, collab paging newest first; an agent writes Markdown, a person plain text.
+const longItem = { ...base, id: "wi3", title: "A long task", owners: ["u1"], collaborators: ["acc_builder"], workflow: undefined, work_group_id: "wg1", questions: [] };
+const longComments = [
+	{ id: "lc1", author_id: "usr_mei", body: "line one\nline two - **not bold**", created_at: at(1) },
+	{ id: "lc2", author_id: "acc_builder", body: "## Fixed\n- skip values that aren't numbers\n- `sum()` tested", created_at: at(3) },
+	{ id: "lc3", author_id: "usr_mei", body: "Old enough to wait", created_at: at(5) },
+	{ id: "lc4", author_id: "usr_mei", body: "Latest word", created_at: at(30) },
+];
+const longEvents = [
+	{ ...ev("le1", "u1", "item.created", 0), item_id: "wi3" },
+	{ ...ev("le2", "u1", "item.state_changed", 2, { from_state: "todo", to_state: "doing" }), item_id: "wi3" },
+	{ ...ev("le3", "u1", "item.state_changed", 20, { from_state: "doing", to_state: "blocked" }), item_id: "wi3" },
+	{ ...ev("le4", "u1", "item.state_changed", 25, { from_state: "blocked", to_state: "doing" }), item_id: "wi3" },
+];
+
+/** Pages of two, newest first, the cursor the index to start from. */
+function pageOf<T>(url: URL, list: T[]): { items: T[]; next: string } {
+	const newest = [...list].reverse();
+	const from = Number(url.searchParams.get("cursor") || "0");
+	const items = newest.slice(from, from + 2);
+	return { items, next: from + 2 < newest.length ? String(from + 2) : "" };
+}
+
+async function longTask(page: Page) {
+	await collab(page);
+	const posted: string[] = [];
+	await page.route((url) => url.pathname.startsWith("/api/modules/collab/work-items/wi3"), async (route) => {
+		const url = new URL(route.request().url());
+		const path = url.pathname.replace("/api/modules/collab", "");
+		if (path === "/work-items/wi3") return route.fulfill({ json: longItem });
+		if (path === "/work-items/wi3/comments" && route.request().method() === "POST") {
+			const body = (route.request().postDataJSON() as { body: string }).body;
+			posted.push(body);
+			const comment = { id: `new${posted.length}`, author_id: "u1", body, created_at: new Date().toISOString() };
+			longComments.push(comment);
+			return route.fulfill({ status: 201, json: comment });
+		}
+		if (path === "/work-items/wi3/comments") {
+			expect(url.searchParams.get("order")).toBe("desc");
+			const { items, next } = pageOf(url, longComments);
+			return route.fulfill({ json: { comments: items, next_cursor: next } });
+		}
+		if (path === "/work-items/wi3/events") {
+			expect(url.searchParams.get("order")).toBe("desc");
+			const { items, next } = pageOf(url, longEvents);
+			return route.fulfill({ json: { events: items, next_cursor: next } });
+		}
+		if (path.match(/^\/work-items\/wi3\/(handoffs|questions)$/)) return route.fulfill({ json: { handoffs: [], questions: [] } });
+		return route.fallback();
+	});
+	return posted;
+}
+
+test("a long task shows its newest activity first, and older activity on asking", async ({ page }) => {
+	const posted = await longTask(page);
+	await page.goto("/t/demo/tasks/wi3");
+	const activity = page.getByTestId("activity");
+	const entries = activity.locator(".timeline-entry");
+
+	// The newest page of each: Mei's latest comment leads; nothing older than the oldest loaded shows yet.
+	await expect(entries.first()).toContainText("Latest word");
+	await expect(activity).not.toContainText("Old enough to wait");
+	await expect(activity).not.toContainText("Created");
+	const older = page.getByRole("button", { name: "Show older activity" });
+	await expect(older).toBeVisible();
+
+	// Older activity loads below, still newest first.
+	await older.click();
+	await expect(entries.last()).toContainText("Created");
+	await expect(activity).toContainText("Old enough to wait");
+	await expect(older).toHaveCount(0);
+	const texts = await entries.allInnerTexts();
+	const index = (text: string) => texts.findIndex((each) => each.includes(text));
+	expect(index("Latest word")).toBeLessThan(index("Old enough to wait"));
+	expect(index("Old enough to wait")).toBeLessThan(index("Fixed"));
+
+	// An agent's Markdown renders; a person's text stays as typed, its line break kept.
+	const agent = activity.locator('[data-kind="comment"]').filter({ hasText: "skip values" });
+	await expect(agent.locator("h2")).toHaveText("Fixed");
+	await expect(agent.locator("li")).toHaveCount(2);
+	await expect(agent.locator("code")).toHaveText("sum()");
+	await expect(agent).not.toContainText("##");
+	const person = activity.locator('[data-kind="comment"]').filter({ hasText: "line one" });
+	await expect(person.locator(".comment-text")).toHaveText("line one\nline two - **not bold**");
+	await expect(person.locator("strong", { hasText: "not bold" })).toHaveCount(0);
+
+	// A new comment from the box at the top shows first, right under it.
+	await page.getByRole("textbox", { name: "Add a comment" }).fill("Picking this up");
+	await page.getByRole("button", { name: "Send" }).click();
+	await expect(entries.first()).toContainText("Picking this up");
+	expect(posted).toEqual(["Picking this up"]);
 });
