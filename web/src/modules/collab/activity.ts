@@ -1,7 +1,7 @@
 import type { Comment, ItemEvent, Question } from "./api.ts";
 
 /**
- * A task's Activity: its comments, hand-offs, questions and changes as one list, oldest first. Built here from collab's
+ * A task's Activity: its comments, hand-offs, questions and changes as one list, newest first. Built here from collab's
  * comments, events and questions, so a task's page tells who did what in one place.
  */
 export type Entry =
@@ -22,7 +22,7 @@ export const REPORT_WINDOW_MS = 5 * 60_000;
 
 export type Sources = {
 	comments: Comment[];
-	/** Whether collab has more comments after these. */
+	/** Whether collab has older comments than these. */
 	moreComments: boolean;
 	events: ItemEvent[];
 	moreEvents: boolean;
@@ -32,26 +32,29 @@ export type Sources = {
 const time = (at: string) => Date.parse(at);
 
 /**
- * Both lists come oldest first, a page at a time. While one has more, nothing later than its last loaded entry shows, so an
- * entry not yet loaded never turns up above one already shown.
+ * Both lists come newest first, a page at a time, each next page older. While one has older entries not loaded, nothing
+ * older than its oldest loaded entry shows, so an entry not yet loaded never turns up between ones already shown.
  */
 export function cutoff({ comments, moreComments, events, moreEvents }: Sources): number {
-	let limit = Number.POSITIVE_INFINITY;
-	const lastComment = comments.at(-1);
-	const lastEvent = events.at(-1);
-	if (moreComments && lastComment !== undefined) limit = Math.min(limit, time(lastComment.created_at));
-	if (moreEvents && lastEvent !== undefined) limit = Math.min(limit, time(lastEvent.at));
-	return limit;
+	let floor = Number.NEGATIVE_INFINITY;
+	const oldest = (times: number[]) => Math.min(...times);
+	if (moreComments && comments.length > 0) floor = Math.max(floor, oldest(comments.map((comment) => time(comment.created_at))));
+	if (moreEvents && events.length > 0) floor = Math.max(floor, oldest(events.map((event) => time(event.at))));
+	return floor;
 }
 
+/** The task's Activity, newest first. It is merged in time order, where a report reads as "just before" its hand-off, then turned around. */
 export function activity(sources: Sources): Entry[] {
-	const limit = cutoff(sources);
-	const within = (at: string) => time(at) <= limit;
+	const floor = cutoff(sources);
+	const within = (at: string) => time(at) >= floor;
+	// Merged oldest first: entries at the same instant keep the order they happened in, which the lists give newest first.
+	const comments = [...sources.comments].reverse();
+	const events = [...sources.events].reverse();
 	const raw: Entry[] = [
-		...sources.comments.filter((comment) => within(comment.created_at)).map((comment): Entry => ({ kind: "comment", key: comment.id, at: comment.created_at, actor: comment.author_id, comment })),
+		...comments.filter((comment) => within(comment.created_at)).map((comment): Entry => ({ kind: "comment", key: comment.id, at: comment.created_at, actor: comment.author_id, comment })),
 		// A question reads from the question itself, with its answer, so its own events don't show as lines.
 		...sources.questions.filter((question) => within(question.asked_at)).map((question): Entry => ({ kind: "question", key: question.id, at: question.asked_at, actor: question.asker, question })),
-		...sources.events
+		...events
 			.filter((event) => within(event.at) && event.kind !== "comment.added" && !event.kind.startsWith("question."))
 			.map((event): Entry =>
 				event.kind === "workflow.moved"
@@ -63,7 +66,7 @@ export function activity(sources: Sources): Entry[] {
 	];
 	// Stable: what happened at the same instant keeps the order above, comments before the move they explain.
 	raw.sort((a, b) => time(a.at) - time(b.at));
-	return foldChanges(attachReports(raw));
+	return foldChanges(attachReports(raw)).reverse();
 }
 
 /**
@@ -119,7 +122,9 @@ function foldChanges(entries: Entry[]): Entry[] {
  */
 export function stageActors(events: ItemEvent[]): Record<string, string> {
 	const actors: Record<string, string> = {};
-	for (const event of events) {
+	// Latest last, whatever order the events came in; moves at the same instant keep the order they came in.
+	const ordered = [...events].sort((a, b) => time(a.at) - time(b.at));
+	for (const event of ordered) {
 		if (event.kind !== "workflow.moved") continue;
 		const from = event.detail.from_stage;
 		// A start or a move to a stage by hand isn't anyone doing the stage.

@@ -196,8 +196,9 @@ async function page<T>(path: string, key: string, cursor: string): Promise<Page<
 	return { items: (body[key] ?? []) as T[], ...(typeof body.next_cursor === "string" ? { next: body.next_cursor } : {}) };
 }
 export const itemsPage = (query: string, cursor: string) => page<Item>(`/work-items?${query}`, "items", cursor);
-export const commentsPage = (id: string, cursor: string) => page<Comment>(`/work-items/${id}/comments`, "comments", cursor);
-export const eventsPage = (id: string, cursor: string) => page<ItemEvent>(`/work-items/${id}/events`, "events", cursor);
+/** A task's comments and events, newest first: each next page is older. */
+export const commentsPage = (id: string, cursor: string) => page<Comment>(`/work-items/${id}/comments?order=desc`, "comments", cursor);
+export const eventsPage = (id: string, cursor: string) => page<ItemEvent>(`/work-items/${id}/events?order=desc`, "events", cursor);
 export const workGroupsPage = (cursor: string, archived = false) => page<WorkGroup>(`/work-groups${archived ? "?archived=true" : ""}`, "work_groups", cursor);
 /** A summary's first page: Home shows only a few of these. */
 export const listItems = async (query: string) => (await request<{ items: Item[] }>(`${base}/work-items?${query}&limit=100`)).items;

@@ -16,8 +16,8 @@ type T = ReturnType<typeof useI18n>["t"];
 type Name = (id: string) => string;
 
 /**
- * A task's Activity (动态): its comments, hand-offs, questions with their answers, and changes, oldest first, with the comment
- * box at its end. One place to read who did what.
+ * A task's Activity (活动): its comments, hand-offs, questions with their answers, and changes, newest first, with the comment
+ * box at its top and older activity loading at its end. One place to read who did what, and what happened last.
  */
 export function TaskActivity({
 	item,
@@ -46,6 +46,7 @@ export function TaskActivity({
 	return (
 		<section className="always task-activity" aria-label={t("Activity")}>
 			<h2>{t("Activity")}</h2>
+			<CommentBox inputRef={inputRef} pending={posting} onSend={onPost} />
 			<ol className="history timeline" data-testid="activity">
 				{entries.map((entry) => (
 					<ActivityEntry key={entry.key} entry={entry} item={item} type={type} handoffs={handoffs} />
@@ -61,10 +62,9 @@ export function TaskActivity({
 						if (events.hasMore) events.loadMore();
 					}}
 				>
-					{t(comments.loadingMore || events.loadingMore ? "Loading…" : "Show more activity")}
+					{t(comments.loadingMore || events.loadingMore ? "Loading…" : "Show older activity")}
 				</button>
 			)}
-			<CommentBox inputRef={inputRef} pending={posting} onSend={onPost} />
 		</section>
 	);
 }

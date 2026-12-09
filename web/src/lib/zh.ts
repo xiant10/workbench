@@ -762,7 +762,7 @@ export const ZH: Record<string, string> = {
 	"Show more documents": "显示更多文档",
 	"Load more": "加载更多",
 	"Load more tasks": "加载更多任务",
-	"Show more activity": "显示更多活动",
+	"Show older activity": "显示更早的活动",
 	"Commented": "发表了评论",
 	"Asked {name} a question": "向 {name} 提了一个问题",
 	"{name} answered": "{name} 回答了",

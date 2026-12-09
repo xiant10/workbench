@@ -153,6 +153,7 @@
 .pass-way-when { font-size: 0.72rem; font-weight: 450; opacity: 0.85; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* A task's Activity: comments, hand-offs and questions with their answers, in one timeline. */
+.task-activity .comment-box { margin-bottom: 0.5rem; }
 .task-activity .timeline { margin-bottom: 0.75rem; }
 .task-activity .comment-text { font-size: 0.9rem; }
 .timeline .handoff-report { margin-top: 0.45rem; padding-top: 0.45rem; border-top: 1px dashed var(--line); color: var(--text); }
