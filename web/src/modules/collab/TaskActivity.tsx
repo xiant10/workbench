@@ -1,0 +1,263 @@
+import { MessageCircleQuestion } from "lucide-react";
+import type { ReactNode, RefObject } from "react";
+import { useI18n } from "../../lib/i18n.tsx";
+import type { Paged } from "../../lib/paged.tsx";
+import { Avatar } from "../../lib/ui.tsx";
+import { activity, type Entry } from "./activity.ts";
+import type { Comment, Handoff, Item, ItemEvent, Question } from "./api.ts";
+import { CommentBox } from "./CommentBox.tsx";
+import { eventKey, eventLabel } from "./events.ts";
+import { HandoffResult } from "./Questions.tsx";
+import { stateLabel, type useItemType } from "./TypedItem.tsx";
+import { usePeople } from "./usePeople.ts";
+
+type T = ReturnType<typeof useI18n>["t"];
+type Name = (id: string) => string;
+
+/**
+ * A task's Activity (动态): its comments, hand-offs, questions with their answers, and changes, oldest first, with the comment
+ * box at its end. One place to read who did what.
+ */
+export function TaskActivity({
+	item,
+	type,
+	comments,
+	events,
+	questions,
+	handoffs,
+	inputRef,
+	posting,
+	onPost,
+}: {
+	item: Item;
+	type: ReturnType<typeof useItemType>;
+	comments: Paged<Comment>;
+	events: Paged<ItemEvent>;
+	questions: Question[];
+	handoffs: Map<string, Handoff>;
+	inputRef: RefObject<HTMLTextAreaElement>;
+	posting: boolean;
+	onPost(body: string, mentions: string[]): Promise<unknown>;
+}) {
+	const { t } = useI18n();
+	const entries = activity({ comments: comments.data ?? [], moreComments: comments.hasMore, events: events.data ?? [], moreEvents: events.hasMore, questions });
+	const more = comments.hasMore || events.hasMore;
+	return (
+		<section className="always task-activity" aria-label={t("Activity")}>
+			<h2>{t("Activity")}</h2>
+			<ol className="history timeline" data-testid="activity">
+				{entries.map((entry) => (
+					<ActivityEntry key={entry.key} entry={entry} item={item} type={type} handoffs={handoffs} />
+				))}
+			</ol>
+			{more && (
+				<button
+					type="button"
+					className="ghost small load-more"
+					disabled={comments.loadingMore || events.loadingMore}
+					onClick={() => {
+						if (comments.hasMore) comments.loadMore();
+						if (events.hasMore) events.loadMore();
+					}}
+				>
+					{t(comments.loadingMore || events.loadingMore ? "Loading…" : "Show more activity")}
+				</button>
+			)}
+			<CommentBox inputRef={inputRef} pending={posting} onSend={onPost} />
+		</section>
+	);
+}
+
+function ActivityEntry({ entry, item, type, handoffs }: { entry: Entry; item: Item; type: ReturnType<typeof useItemType>; handoffs: Map<string, Handoff> }) {
+	const { t, dateTime } = useI18n();
+	const { name, named } = usePeople();
+	const head = (what: ReactNode, actor = entry.actor, at = entry.at) => (
+		<div className="timeline-line">
+			<strong>{name(actor)}</strong>
+			{/* An agent account's ID starts with acc_, as auth-server issues them. */}
+			{actor.startsWith("acc_") && <span className="pill">{t("Agent")}</span>} {what}
+			<time className="timeline-when" dateTime={at}>
+				{dateTime(at)}
+			</time>
+		</div>
+	);
+	const dot = (actor = entry.actor) => (
+		<span className="timeline-dot" aria-hidden="true">
+			<Avatar name={name(actor)} size={22} />
+		</span>
+	);
+	switch (entry.kind) {
+		case "comment":
+			return (
+				<li className="timeline-entry comment" data-kind="comment">
+					{dot()}
+					<div className="timeline-body">
+						{head(<span className="timeline-what">{t("Commented")}</span>)}
+						<div className="plain comment-text">{named(entry.comment.body)}</div>
+					</div>
+				</li>
+			);
+		case "handoff": {
+			const { event } = entry;
+			return (
+				<li className={`timeline-entry move ${String(event.detail.result ?? "")}`} data-kind="handoff">
+					{dot()}
+					<div className="timeline-body">
+						{head(
+							<>
+								<span>{t(eventLabel(eventKey(event)))}</span>
+								<span className="timeline-what">
+									{stageMove(event.detail, item)}
+									{handedTo(event, name, t)}
+								</span>
+							</>,
+						)}
+						<HandoffResult handoff={handoffs.get(String(event.detail.handoff_id ?? ""))} item={item}>
+							{entry.report !== undefined && <div className="plain handoff-report">{named(entry.report.body)}</div>}
+						</HandoffResult>
+					</div>
+				</li>
+			);
+		}
+		case "question":
+			return <QuestionEntry question={entry.question} name={name} />;
+		case "changes":
+			return (
+				<li className="timeline-entry changes-line" data-kind="changes">
+					{dot()}
+					<div className="timeline-body">{head(<span className="timeline-what">{entry.events.map((event) => t(eventLabel(eventKey(event)))).join(" · ")}</span>, entry.actor, entry.events.at(-1)?.at ?? entry.at)}</div>
+				</li>
+			);
+		case "event": {
+			const { event } = entry;
+			return (
+				<li className="timeline-entry" data-kind="event">
+					{dot()}
+					<div className="timeline-body">
+						{head(
+							<>
+								<span>{t(eventLabel(eventKey(event)))}</span>
+								<span className="timeline-what">
+									{event.kind === "item.state_changed" && ` · ${stateLabel(type, String(event.detail.from_state ?? ""))} → ${stateLabel(type, String(event.detail.to_state ?? ""))}`}
+									{handedTo(event, name, t)}
+								</span>
+							</>,
+						)}
+						{event.kind === "item.state_changed" && <MoveResult detail={event.detail} />}
+					</div>
+				</li>
+			);
+		}
+	}
+}
+
+/** A question where it was asked: who asked whom, the question, and how it ended, with the answer when there is one. */
+function QuestionEntry({ question, name }: { question: Question; name: Name }) {
+	const { t, dateTime } = useI18n();
+	const passedOn = question.first_to !== question.to;
+	return (
+		<li className={`timeline-entry question ${question.state}`} data-kind="question">
+			<span className="timeline-dot" aria-hidden="true">
+				<Avatar name={name(question.asker)} size={22} />
+			</span>
+			<div className="timeline-body">
+				<div className="timeline-line">
+					<strong>{name(question.asker)}</strong>
+					{question.asker.startsWith("acc_") && <span className="pill">{t("Agent")}</span>}{" "}
+					<span>
+						<MessageCircleQuestion size={13} aria-hidden="true" /> {t("Asked {name} a question", { name: name(question.first_to) })}
+					</span>
+					<time className="timeline-when" dateTime={question.asked_at}>
+						{dateTime(question.asked_at)}
+					</time>
+				</div>
+				<div className="question-box">
+					<div className="plain">{question.question}</div>
+					{passedOn && (
+						<p className="quiet small">
+							{t("Passed on to {name}", { name: name(question.to) })}
+							{question.readdressed_at !== undefined && ` · ${dateTime(question.readdressed_at)}`}
+						</p>
+					)}
+					{question.state === "answered" && (
+						<div className="question-answer">
+							<div className="timeline-line">
+								<Avatar name={name(question.answered_by ?? question.to)} size={18} />
+								<strong>{t("{name} answered", { name: name(question.answered_by ?? question.to) })}</strong>
+								{question.answered_at !== undefined && (
+									<time className="timeline-when" dateTime={question.answered_at}>
+										{dateTime(question.answered_at)}
+									</time>
+								)}
+							</div>
+							<div className="plain">{question.answer}</div>
+						</div>
+					)}
+					{question.state === "open" && <p className="quiet small">{t("Waiting for {name} to answer", { name: name(question.to) })}</p>}
+					{question.state === "withdrawn" && (
+						<p className="quiet small">
+							{t("Withdrawn")}
+							{question.ended_at !== undefined && ` · ${dateTime(question.ended_at)}`}
+						</p>
+					)}
+					{question.state === "closed" && (
+						<p className="quiet small">
+							{t("Closed: {name} no longer holds the task", { name: name(question.asker) })}
+							{question.ended_at !== undefined && ` · ${dateTime(question.ended_at)}`}
+						</p>
+					)}
+				</div>
+			</div>
+		</li>
+	);
+}
+
+/** What a typed item's move said and carried: its note, a reply and links, as its type let it. */
+function MoveResult({ detail }: { detail: Record<string, unknown> }) {
+	const payload = (detail.payload ?? {}) as { reply?: unknown; links?: unknown };
+	const links = Array.isArray(payload.links) ? (payload.links as { url?: unknown; title?: unknown }[]).filter((link) => typeof link.url === "string" && link.url.startsWith("https://")) : [];
+	const note = typeof detail.note === "string" ? detail.note : "";
+	const reply = typeof payload.reply === "string" ? payload.reply : "";
+	if (note === "" && reply === "" && links.length === 0) return null;
+	return (
+		<div className="move-result">
+			{note !== "" && <div className="plain">{note}</div>}
+			{reply !== "" && <div className="plain">{reply}</div>}
+			{links.map((link) => (
+				<a key={String(link.url)} href={String(link.url)} target="_blank" rel="noreferrer noopener">
+					{typeof link.title === "string" && link.title !== "" ? link.title : String(link.url)}
+				</a>
+			))}
+		</div>
+	);
+}
+
+/** The stages a workflow move went between, by name while the workflow still has them. */
+function stageMove(detail: Record<string, unknown>, item: Item): string {
+	const stages = item.workflow?.workflow.stages ?? [];
+	const named = (id: unknown) => stages.find((stage) => stage.id === id)?.name;
+	const from = named(detail.from_stage),
+		to = named(detail.to_stage);
+	if (from === undefined && to === undefined) return "";
+	// A start has no stage before it: name only where it went.
+	if (from === undefined) return ` · ${to}`;
+	// A pass along one of a split's ways says which, by its when.
+	const when = typeof detail.when === "string" && detail.when !== "" ? ` · ${detail.when}` : "";
+	return ` · ${from} → ${to ?? "…"}${when}`;
+}
+
+/**
+ * Who a send, reassignment or workflow move went to, so a hand-off between teammates reads in the activity. A send that
+ * would have passed the task between agents once too often went to the sender's manager instead, and says so.
+ */
+function handedTo(event: { kind: string; detail: Record<string, unknown> }, name: Name, t: T): string {
+	if (event.kind === "agent.resumed" && typeof event.detail.user_id === "string") return ` · ${name(event.detail.user_id)}`;
+	if (!["offer.sent", "offer.assigned", "item.reassigned", "workflow.moved"].includes(event.kind)) return "";
+	const to = event.detail.to;
+	if (typeof to !== "string" || to === "") return "";
+	const meant = event.detail.redirected_from;
+	if (event.detail.reason === "agent_loop" && typeof meant === "string" && meant !== "") {
+		return ` · ${t("to {name} instead of {meant}, because agents passed it on too often", { name: name(to), meant: name(meant) })}`;
+	}
+	return ` · ${t("to {name}", { name: name(to) })}`;
+}

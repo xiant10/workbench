@@ -151,3 +151,17 @@
 .pass-way { flex-direction: column; align-items: flex-start; gap: 0.05rem; height: auto; padding-top: 0.3rem; padding-bottom: 0.3rem; }
 .pass-way-to { display: inline-flex; align-items: center; gap: 0.35rem; }
 .pass-way-when { font-size: 0.72rem; font-weight: 450; opacity: 0.85; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* A task's Activity: comments, hand-offs and questions with their answers, in one timeline. */
+.task-activity .timeline { margin-bottom: 0.75rem; }
+.task-activity .comment-text { font-size: 0.9rem; }
+.timeline .handoff-report { margin-top: 0.45rem; padding-top: 0.45rem; border-top: 1px dashed var(--line); color: var(--text); }
+.timeline .question-box { padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-left: 3px solid var(--muted); border-radius: 8px; background: var(--surface); font-size: 0.85rem; display: flex; flex-direction: column; gap: 0.4rem; }
+.timeline-entry.question.open .question-box { border-left-color: var(--warn); }
+.timeline-entry.question.answered .question-box { border-left-color: var(--accent); }
+.timeline .question-answer { padding: 0.45rem 0.6rem; border-radius: 6px; background: color-mix(in srgb, var(--accent) 7%, var(--surface)); display: flex; flex-direction: column; gap: 0.3rem; }
+.timeline .question-box p { margin: 0; }
+.timeline-entry.changes-line .timeline-line { font-size: 0.8rem; }
+/* The side panel says what each person did on the task under their name. */
+.people .person-part { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.people .person-part .small { font-size: 0.75rem; }

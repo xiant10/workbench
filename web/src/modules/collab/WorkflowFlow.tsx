@@ -74,6 +74,7 @@ export function FlowDiagram({
 	edit,
 	nameOf,
 	noRunner,
+	hideHolders,
 }: {
 	stages: FlowStage[];
 	current?: string;
@@ -85,6 +86,8 @@ export function FlowDiagram({
 	nameOf?: (holder: string) => string | undefined;
 	/** Holders whose work only a runner beside the code takes, and that have none connected. */
 	noRunner?: Set<string>;
+	/** Stages only, for a task that isn't on the workflow: naming holders would say they're on it. */
+	hideHolders?: boolean;
 }) {
 	const { t } = useI18n();
 	const people = usePeople();
@@ -166,7 +169,7 @@ export function FlowDiagram({
 								{/* On the task page the line above the flow names the stage, so the compact flow leaves the room to its name. */}
 								{index === at && compact !== true && <span className="flow-here">{t("Here")}</span>}
 							</span>
-							<span className="flow-holders">
+							{hideHolders !== true && <span className="flow-holders">
 								{stage.holders.filter((holder) => holder !== "").length === 0 ? (
 									<span className="quiet">{t("No holder yet")}</span>
 								) : (
@@ -180,8 +183,8 @@ export function FlowDiagram({
 											</span>
 										))
 								)}
-							</span>
-							{stage.holders.some((holder) => noRunner?.has(holder) === true) && (
+							</span>}
+							{hideHolders !== true && stage.holders.some((holder) => noRunner?.has(holder) === true) && (
 								<span
 									className="flow-norunner"
 									title={t("{name} works through a runner beside your code, and none is connected, so its work waits.", { name: stage.holders.filter((holder) => noRunner?.has(holder) === true).map(name).join(", ") })}
