@@ -8,6 +8,7 @@ import type { Comment, Handoff, Item, ItemEvent, Question } from "./api.ts";
 import { CommentBox } from "./CommentBox.tsx";
 import { eventKey, eventLabel } from "./events.ts";
 import { HandoffResult } from "./Questions.tsx";
+import { Said } from "./Said.tsx";
 import { stateLabel, type useItemType } from "./TypedItem.tsx";
 import { usePeople } from "./usePeople.ts";
 
@@ -93,7 +94,7 @@ function ActivityEntry({ entry, item, type, handoffs }: { entry: Entry; item: It
 					{dot()}
 					<div className="timeline-body">
 						{head(<span className="timeline-what">{t("Commented")}</span>)}
-						<div className="plain comment-text">{named(entry.comment.body)}</div>
+						<Said className="comment-text" text={named(entry.comment.body)} by={entry.actor} />
 					</div>
 				</li>
 			);
@@ -113,7 +114,7 @@ function ActivityEntry({ entry, item, type, handoffs }: { entry: Entry; item: It
 							</>,
 						)}
 						<HandoffResult handoff={handoffs.get(String(event.detail.handoff_id ?? ""))} item={item}>
-							{entry.report !== undefined && <div className="plain handoff-report">{named(entry.report.body)}</div>}
+							{entry.report !== undefined && <Said className="handoff-report" text={named(entry.report.body)} by={entry.report.author_id} />}
 						</HandoffResult>
 					</div>
 				</li>
@@ -143,7 +144,7 @@ function ActivityEntry({ entry, item, type, handoffs }: { entry: Entry; item: It
 								</span>
 							</>,
 						)}
-						{event.kind === "item.state_changed" && <MoveResult detail={event.detail} />}
+						{event.kind === "item.state_changed" && <MoveResult detail={event.detail} by={event.actor_user_id} />}
 					</div>
 				</li>
 			);
@@ -172,7 +173,7 @@ function QuestionEntry({ question, name }: { question: Question; name: Name }) {
 					</time>
 				</div>
 				<div className="question-box">
-					<div className="plain">{question.question}</div>
+					<Said text={question.question} by={question.asker} />
 					{passedOn && (
 						<p className="quiet small">
 							{t("Passed on to {name}", { name: name(question.to) })}
@@ -190,7 +191,7 @@ function QuestionEntry({ question, name }: { question: Question; name: Name }) {
 									</time>
 								)}
 							</div>
-							<div className="plain">{question.answer}</div>
+							<Said text={question.answer ?? ""} by={question.answered_by ?? question.to} />
 						</div>
 					)}
 					{question.state === "open" && <p className="quiet small">{t("Waiting for {name} to answer", { name: name(question.to) })}</p>}
@@ -213,7 +214,7 @@ function QuestionEntry({ question, name }: { question: Question; name: Name }) {
 }
 
 /** What a typed item's move said and carried: its note, a reply and links, as its type let it. */
-function MoveResult({ detail }: { detail: Record<string, unknown> }) {
+function MoveResult({ detail, by }: { detail: Record<string, unknown>; by: string }) {
 	const payload = (detail.payload ?? {}) as { reply?: unknown; links?: unknown };
 	const links = Array.isArray(payload.links) ? (payload.links as { url?: unknown; title?: unknown }[]).filter((link) => typeof link.url === "string" && link.url.startsWith("https://")) : [];
 	const note = typeof detail.note === "string" ? detail.note : "";
@@ -221,8 +222,8 @@ function MoveResult({ detail }: { detail: Record<string, unknown> }) {
 	if (note === "" && reply === "" && links.length === 0) return null;
 	return (
 		<div className="move-result">
-			{note !== "" && <div className="plain">{note}</div>}
-			{reply !== "" && <div className="plain">{reply}</div>}
+			{note !== "" && <Said text={note} by={by} />}
+			{reply !== "" && <Said text={reply} by={by} />}
 			{links.map((link) => (
 				<a key={String(link.url)} href={String(link.url)} target="_blank" rel="noreferrer noopener">
 					{typeof link.title === "string" && link.title !== "" ? link.title : String(link.url)}

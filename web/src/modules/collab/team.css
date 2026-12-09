@@ -165,3 +165,4 @@
 /* The side panel says what each person did on the task under their name. */
 .people .person-part { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .people .person-part .small { font-size: 0.75rem; }
+.timeline .said-markdown .markdown { font-size: inherit; line-height: 1.6; }

@@ -6,6 +6,7 @@ import { useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
 import { answerQuestion, type Handoff, type Item, listHandoffs, listQuestions, type Question, withdrawQuestion } from "./api.ts";
 import { shownValue } from "./outputs.ts";
+import { Said } from "./Said.tsx";
 import { usePeople } from "./usePeople.ts";
 
 /**
@@ -28,7 +29,7 @@ export function TaskQuestions({ item }: { item: Item }) {
 							{t("{asker} is waiting on {to} since {when}", { asker: name(question.asker), to: question.to === me.user_id ? t("you") : name(question.to), when: dateTime(question.asked_at) })}
 							{question.first_to !== question.to && ` · ${t("first asked {name}", { name: name(question.first_to) })}`}
 						</p>
-						<div className="plain">{question.question}</div>
+						<Said text={question.question} by={question.asker} />
 						{question.to === me.user_id && <AnswerBox item={item} question={question} />}
 						{question.asker === me.user_id && <Withdraw item={item} question={question} />}
 					</li>
@@ -120,7 +121,7 @@ export function HandoffResult({ handoff, item, children }: { handoff: Handoff | 
 	const order = [...(stage?.outputs?.order ?? []).filter((key) => keys.includes(key)), ...keys.filter((key) => !(stage?.outputs?.order ?? []).includes(key))];
 	return (
 		<div className="move-result handoff-result">
-			{handoff.note !== "" && <div className="plain">{handoff.note}</div>}
+			{handoff.note !== "" && <Said text={handoff.note} by={handoff.by} />}
 			{order.length > 0 && (
 				<dl className="handoff-output">
 					{order.map((key) => {
