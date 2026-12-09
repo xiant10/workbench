@@ -6,13 +6,11 @@ import { load, save as saveLocal } from "../../lib/storage.ts";
 import { ApiError } from "../../lib/api.ts";
 import { startConversation, titleOf } from "../../lib/agent.ts";
 import { useI18n } from "../../lib/i18n.tsx";
-import { LoadMore, usePaged } from "../../lib/paged.tsx";
+import { usePaged } from "../../lib/paged.tsx";
 import { Avatar, Dialog, Empty, Skeleton, useFeedback } from "../../lib/ui.tsx";
 import { useRefreshSessions, useWorkspace } from "../../shell/workspace.ts";
-import { addCollaborator, addComment, type Can, claimItem, deleteItem, dueDay, getItem, getWorkGroup, type Item, commentsPage, eventsPage, workGroupsPage, removeCollaborator, setItemWorkGroup, updateItem, workItemPrompt, workItemRef } from "./api.ts";
+import { addCollaborator, addComment, type Can, type ItemEvent, type Question, claimItem, deleteItem, dueDay, getItem, getWorkGroup, type Item, commentsPage, eventsPage, workGroupsPage, removeCollaborator, setItemWorkGroup, updateItem, workItemPrompt, workItemRef } from "./api.ts";
 import { AgentRuns } from "./AgentRuns.tsx";
-import { CommentBox } from "./CommentBox.tsx";
-import { eventLabel, eventKey } from "./events.ts";
 import { PersonPicker } from "./PersonPicker.tsx";
 import { SendDialog } from "./SendDialog.tsx";
 import { TaskLinks } from "./TaskLinks.tsx";
@@ -20,9 +18,11 @@ import { Drafts } from "../../shell/Drafts.tsx";
 import { TaskStatus } from "./TaskStatus.tsx";
 import { StageChip } from "./team.tsx";
 import { usePeople } from "./usePeople.ts";
-import { HandoffResult, TaskQuestions, useHandoffs } from "./Questions.tsx";
+import { TaskQuestions, useHandoffs, useQuestions } from "./Questions.tsx";
+import { TaskActivity } from "./TaskActivity.tsx";
+import { stageActors } from "./activity.ts";
 import { TaskWorkflow } from "./Workflow.tsx";
-import { stateLabel, TypedFields, TypedMoves, TypedState, useItemType } from "./TypedItem.tsx";
+import { TypedFields, TypedMoves, TypedState, useItemType } from "./TypedItem.tsx";
 
 const POLL_MS = 15_000;
 
@@ -77,13 +77,13 @@ export function TaskPage() {
 }
 
 function TaskEditor({ item }: { item: Item }) {
-	const { t, dateTime, describe } = useI18n();
+	const { t, describe } = useI18n();
 	const { confirm, toast } = useFeedback();
 	const { me, tenant, agent, profile, path } = useWorkspace();
 	const navigate = useNavigate();
 	const client = useQueryClient();
 	const refreshSessions = useRefreshSessions();
-	const { name, named } = usePeople();
+	const { name } = usePeople();
 	const draftKey = `task-draft:${tenant}:${me.user_id}:${item.id}`;
 	const [restored] = useState(() => {
 		try {
@@ -126,6 +126,8 @@ function TaskEditor({ item }: { item: Item }) {
 	const comments = usePaged(["comments", item.id], (cursor) => commentsPage(item.id, cursor), { refetchInterval: POLL_MS });
 	const events = usePaged(["events", item.id], (cursor) => eventsPage(item.id, cursor), { refetchInterval: POLL_MS });
 	const handoffs = useHandoffs(item);
+	const questions = useQuestions(item);
+	const parts = useParts(item, events.data ?? [], questions);
 	const mine = changes(draftOf(base), draft);
 	const dirty = Object.keys(mine).length > 0;
 	useEffect(() => {
@@ -296,57 +298,7 @@ function TaskEditor({ item }: { item: Item }) {
 					<textarea ref={titleBox} rows={1} className="title-input" value={draft.title} maxLength={300} aria-label={t("Title")} readOnly={!canEdit || save.isPending} onChange={(event) => set("title", event.target.value)} />
 					<textarea className="description-input" rows={6} value={draft.description} maxLength={20_000} aria-label={t("Description")} placeholder={t("Add a description")} readOnly={!canEdit || save.isPending} onChange={(event) => set("description", event.target.value)} />
 
-					<section className="always">
-						<h2>{t("Comments")}</h2>
-						<ul className="comments">
-							{comments.data?.map((entry) => (
-								<li key={entry.id}>
-									<Avatar name={name(entry.author_id)} size={28} />
-									<div className="comment-body">
-										<div className="quiet">
-											<strong>{name(entry.author_id)}</strong>
-											{/* An agent account's ID starts with acc_, as auth-server issues them. */}
-											{entry.author_id.startsWith("acc_") && <span className="pill">{t("Agent")}</span>} · {dateTime(entry.created_at)}
-										</div>
-										<div className="plain">{named(entry.body)}</div>
-									</div>
-								</li>
-							))}
-						</ul>
-						<LoadMore list={comments} label="Show more comments" />
-						<CommentBox inputRef={commentBox} pending={post.isPending} onSend={(body, mentions) => post.mutateAsync({ body, mentions })} />
-					</section>
-
-					<details className="history-box">
-						<summary>{t("History")}</summary>
-						<ol className="history timeline">
-							{events.data?.map((event) => (
-								<li key={event.id} className={`timeline-entry${event.kind === "workflow.moved" ? ` move ${String(event.detail.result ?? "")}` : ""}`}>
-									<span className="timeline-dot" aria-hidden="true">
-										<Avatar name={name(event.actor_user_id)} size={22} />
-									</span>
-									<div className="timeline-body">
-										<div className="timeline-line">
-											<strong>{name(event.actor_user_id)}</strong>
-											{/* An agent account's ID starts with acc_, as auth-server issues them. */}
-											{event.actor_user_id.startsWith("acc_") && <span className="pill">{t("Agent")}</span>} <span>{t(eventLabel(eventKey(event)))}</span>
-											<span className="timeline-what">
-												{event.kind === "workflow.moved" && stageMove(event.detail, item)}
-												{event.kind === "item.state_changed" && ` · ${stateLabel(type, String(event.detail.from_state ?? ""))} → ${stateLabel(type, String(event.detail.to_state ?? ""))}`}
-												{handedTo(event, name, t)}
-											</span>
-											<time className="timeline-when" dateTime={event.at}>
-												{dateTime(event.at)}
-											</time>
-										</div>
-										{event.kind === "item.state_changed" && <MoveResult detail={event.detail} />}
-										{event.kind === "workflow.moved" && <HandoffResult handoff={handoffs.get(String(event.detail.handoff_id ?? ""))} item={item} />}
-									</div>
-								</li>
-							))}
-						</ol>
-						<LoadMore list={events} label="Show more history" />
-					</details>
+					<TaskActivity item={item} type={type} comments={comments} events={events} questions={questions} handoffs={handoffs} inputRef={commentBox} posting={post.isPending} onPost={(body, mentions) => post.mutateAsync({ body, mentions })} />
 				</div>
 
 				<aside className="task-side">
@@ -406,7 +358,10 @@ function TaskEditor({ item }: { item: Item }) {
 							{item.owners.map((user) => (
 								<li key={user}>
 									<Avatar name={name(user)} size={24} />
-									<span>{name(user)}</span>
+									<span className="person-part">
+										<span>{name(user)}</span>
+										{parts(user) !== "" && <span className="quiet small">{parts(user)}</span>}
+									</span>
 								</li>
 							))}
 						</ul>
@@ -417,7 +372,10 @@ function TaskEditor({ item }: { item: Item }) {
 							{item.collaborators.map((user) => (
 								<li key={user}>
 									<Avatar name={name(user)} size={24} />
-									<span>{name(user)}</span>
+									<span className="person-part">
+										<span>{name(user)}</span>
+										{parts(user) !== "" && <span className="quiet small">{parts(user)}</span>}
+									</span>
 									{can.manage_people && (
 										<button type="button" className="icon-button" aria-label={t("Remove {name}", { name: name(user) })} onClick={() => removePerson.mutate(user)}>
 											<X size={14} aria-hidden="true" />
@@ -483,55 +441,6 @@ function TaskEditor({ item }: { item: Item }) {
 	);
 }
 
-/** What a typed item's move said and carried: its note, a reply and links, as its type let it. */
-function MoveResult({ detail }: { detail: Record<string, unknown> }) {
-	const payload = (detail.payload ?? {}) as { reply?: unknown; links?: unknown };
-	const links = Array.isArray(payload.links) ? (payload.links as { url?: unknown; title?: unknown }[]).filter((link) => typeof link.url === "string" && link.url.startsWith("https://")) : [];
-	const note = typeof detail.note === "string" ? detail.note : "";
-	const reply = typeof payload.reply === "string" ? payload.reply : "";
-	if (note === "" && reply === "" && links.length === 0) return null;
-	return (
-		<div className="move-result">
-			{note !== "" && <div className="plain">{note}</div>}
-			{reply !== "" && <div className="plain">{reply}</div>}
-			{links.map((link) => (
-				<a key={String(link.url)} href={String(link.url)} target="_blank" rel="noreferrer noopener">
-					{typeof link.title === "string" && link.title !== "" ? link.title : String(link.url)}
-				</a>
-			))}
-		</div>
-	);
-}
-
-/** The stages a workflow move went between, by name while the workflow still has them. */
-function stageMove(detail: Record<string, unknown>, item: Item): string {
-	const stages = item.workflow?.workflow.stages ?? [];
-	const named = (id: unknown) => stages.find((stage) => stage.id === id)?.name;
-	const from = named(detail.from_stage), to = named(detail.to_stage);
-	if (from === undefined && to === undefined) return "";
-	// A start has no stage before it: name only where it went.
-	if (from === undefined) return ` · ${to}`;
-	// A pass along one of a split's ways says which, by its when.
-	const when = typeof detail.when === "string" && detail.when !== "" ? ` · ${detail.when}` : "";
-	return ` · ${from} → ${to ?? "…"}${when}`;
-}
-
-/**
- * Who a send, reassignment or workflow move went to, so a hand-off between teammates reads in the history. A send that would have
- * passed the task between agents once too often went to the sender's manager instead, and says so.
- */
-function handedTo(event: { kind: string; detail: Record<string, unknown> }, name: (id: string) => string, t: (text: string, values?: Record<string, string>) => string): string {
-	if (event.kind === "agent.resumed" && typeof event.detail.user_id === "string") return ` · ${name(event.detail.user_id)}`;
-	if (!["offer.sent", "offer.assigned", "item.reassigned", "workflow.moved"].includes(event.kind)) return "";
-	const to = event.detail.to;
-	if (typeof to !== "string" || to === "") return "";
-	const meant = event.detail.redirected_from;
-	if (event.detail.reason === "agent_loop" && typeof meant === "string" && meant !== "") {
-		return ` · ${t("to {name} instead of {meant}, because agents passed it on too often", { name: name(to), meant: name(meant) })}`;
-	}
-	return ` · ${t("to {name}", { name: name(to) })}`;
-}
-
 /** The task's shared list, and for an owner, a way to put it on one they're on, or take it off. A list's workflow may start it there. */
 function TaskListPicker({ item, isOwner, current }: { item: Item; isOwner: boolean; current?: string }) {
 	const { t, describe } = useI18n();
@@ -571,4 +480,23 @@ function TaskListPicker({ item, isOwner, current }: { item: Item; isOwner: boole
 			{item.stage !== undefined && <p className="quiet">{t("Moving it takes it off its work group's workflow.")}</p>}
 		</div>
 	);
+}
+
+/**
+ * What each person did on this task, for the side panel: the stages they passed, the stage they hold now, and the questions
+ * they asked or were asked.
+ */
+function useParts(item: Item, events: ItemEvent[], questions: Question[]): (user: string) => string {
+	const { t } = useI18n();
+	const stages = item.workflow?.workflow.stages ?? [];
+	const actors = stageActors(events);
+	const current = item.workflow?.stage ?? null;
+	const open = item.status !== "done" && item.status !== "cancelled";
+	return (user) => {
+		const parts = stages.filter((stage) => stage.id !== undefined && actors[stage.id] === user && stage.id !== current?.id).map((stage) => t("Did {stage}", { stage: stage.name }));
+		if (open && current !== null && item.owners.includes(user)) parts.push(t("Holds {stage}", { stage: current.name }));
+		if (questions.some((question) => question.asker === user)) parts.push(t("Asked a question"));
+		if (questions.some((question) => question.first_to === user || question.to === user)) parts.push(t("Was asked a question"));
+		return parts.join(" · ");
+	};
 }

@@ -89,8 +89,7 @@ for (const width of [390, 1440]) test(`a typed item shows its state, fields and 
 	expect(seen.moves).toEqual([{ transition: "deliver", note: "", payload: { reply: "Deck attached", links: [{ url: "https://docs.example/deck", title: "Deck" }] }, version: 4 }]);
 	await expect(page.getByLabel("State")).toHaveText("Delivered");
 
-	// The history says where it moved, and what it carried.
-	await page.getByText("History", { exact: true }).click();
+	// Activity says where it moved, and what it carried.
 	await expect(page.getByText("Moved it · Accepted → Delivered")).toBeVisible();
 	await expect(page.getByRole("link", { name: "Deck", exact: true })).toHaveAttribute("href", "https://docs.example/deck");
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

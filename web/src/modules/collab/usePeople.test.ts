@@ -25,4 +25,10 @@ describe("personName", () => {
 		expect(personName("usr_0d37e6746f29", "", t as never)).toBe("Unnamed member 6f29");
 		expect(personName("usr_501eef4c5d73", undefined, t as never)).toBe("Unnamed member 5d73");
 	});
+
+	it("marks someone who left, and keeps their name", () => {
+		const tf = (text: string, vars?: Record<string, string | number>) => text.replace("{name}", String(vars?.name ?? ""));
+		expect(personName("acc_09e772430f0f", "Builder MX69NRUN", tf as never, true)).toBe("Builder MX69NRUN (former)");
+		expect(personName("acc_09e772430f0f", "", t as never, true)).toBe("Unnamed member 0f0f");
+	});
 });

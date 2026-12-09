@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { activity, cutoff, stageActors, taskHolders } from "./activity.ts";
+import type { Comment, ItemEvent, Question } from "./api.ts";
+
+const at = (seconds: number) => new Date(Date.UTC(2026, 11, 2, 15, 14, 0) + seconds * 1000).toISOString();
+const comment = (id: string, author: string, seconds: number): Comment => ({ id, author_id: author, body: id, created_at: at(seconds) });
+const event = (id: string, actor: string, kind: string, seconds: number, detail: Record<string, unknown> = {}): ItemEvent => ({ id, item_id: "wi_1", actor_user_id: actor, kind, detail, at: at(seconds) });
+const question = (id: string, asker: string, to: string, seconds: number, rest: Partial<Question> = {}): Question => ({ id, item_id: "wi_1", asker, to, first_to: to, question: "?", state: "open", asked_at: at(seconds), ...rest });
+const none = { comments: [], moreComments: false, events: [], moreEvents: false, questions: [] };
+
+describe("activity", () => {
+	it("puts comments, hand-offs and questions in time order, without comment or question event lines", () => {
+		const entries = activity({
+			...none,
+			comments: [comment("c1", "lead", 0), comment("c2", "reviewer", 120)],
+			events: [
+				event("e0", "lead", "item.created", -5),
+				event("e1", "lead", "comment.added", 0),
+				event("e2", "builder", "question.asked", 10),
+				event("e3", "lead", "question.answered", 20),
+				event("e4", "builder", "workflow.moved", 60, { from_stage: "build", to_stage: "review" }),
+			],
+			questions: [question("q1", "builder", "lead", 10, { state: "answered", answer: "Yes", answered_by: "lead", answered_at: at(20) })],
+		});
+		expect(entries.map((entry) => `${entry.kind}:${entry.key}`)).toEqual(["event:e0", "comment:c1", "question:q1", "handoff:e4", "comment:c2"]);
+	});
+
+	it("puts its maker's comment inside a hand-off, past their own small changes", () => {
+		const entries = activity({
+			...none,
+			comments: [comment("report", "builder", 40)],
+			events: [event("link", "builder", "link.added", 41), event("move", "builder", "workflow.moved", 41, { from_stage: "build" })],
+		});
+		expect(entries.map((entry) => entry.kind)).toEqual(["changes", "handoff"]);
+		const move = entries[1];
+		expect(move?.kind === "handoff" && move.report?.id).toBe("report");
+	});
+
+	it("leaves a comment alone when someone else wrote between, or it's too old", () => {
+		const between = activity({
+			...none,
+			comments: [comment("report", "builder", 0), comment("other", "lead", 10)],
+			events: [event("move", "builder", "workflow.moved", 20, { from_stage: "build" })],
+		});
+		expect(between.map((entry) => entry.key)).toEqual(["report", "other", "move"]);
+		const old = activity({ ...none, comments: [comment("report", "builder", 0)], events: [event("move", "builder", "workflow.moved", 301, { from_stage: "build" })] });
+		expect(old.map((entry) => entry.key)).toEqual(["report", "move"]);
+	});
+
+	it("joins one person's small changes in a row", () => {
+		const entries = activity({
+			...none,
+			events: [event("a", "builder", "link.added", 0), event("b", "builder", "collaborator.added", 1), event("c", "lead", "link.added", 2)],
+		});
+		expect(entries.map((entry) => (entry.kind === "changes" ? entry.events.map((each) => each.id).join("+") : entry.key))).toEqual(["a+b", "c"]);
+	});
+
+	it("shows nothing later than the last loaded entry of a list that has more", () => {
+		const sources = {
+			...none,
+			comments: [comment("c1", "lead", 0), comment("c2", "lead", 100)],
+			moreComments: true,
+			events: [event("e1", "lead", "item.created", -1), event("e2", "lead", "item.updated", 200)],
+			questions: [question("late", "builder", "lead", 150)],
+		};
+		expect(cutoff(sources)).toBe(Date.parse(at(100)));
+		expect(activity(sources).map((entry) => entry.key)).toEqual(["e1", "c1", "c2"]);
+	});
+});
+
+describe("stageActors", () => {
+	it("names who passed each stage last, and not a start", () => {
+		expect(
+			stageActors([
+				event("start", "lead", "workflow.moved", 0, { to_stage: "build", reason: "auto_start" }),
+				event("b1", "builder", "workflow.moved", 1, { from_stage: "build", to_stage: "review" }),
+				event("r1", "reviewer-a", "workflow.moved", 2, { from_stage: "review", to_stage: "build", result: "changes" }),
+				event("b2", "builder-2", "workflow.moved", 3, { from_stage: "build", to_stage: "review" }),
+				event("r2", "reviewer-b", "workflow.moved", 4, { from_stage: "review", to_stage: "ship-eu", when: "EU" }),
+			]),
+		).toEqual({ build: "builder-2", review: "reviewer-b" });
+	});
+});
+
+describe("taskHolders", () => {
+	const stages = [
+		{ id: "build", holders: ["builder"] },
+		{ id: "review", holders: ["reviewer-a", "reviewer-b"] },
+		{ id: "test", holders: ["tester"] },
+		{ id: "approve", holders: ["lead"] },
+	];
+	it("names who did each passed stage, who holds this one, and the workflow's holders after", () => {
+		expect(taskHolders(stages, "test", ["tester-2"], { build: "builder", review: "reviewer-a" }).map((stage) => stage.holders)).toEqual([["builder"], ["reviewer-a"], ["tester-2"], ["lead"]]);
+	});
+	it("keeps a stage's holders when the task has no owner there yet", () => {
+		expect(taskHolders(stages, "review", [], {})[1]?.holders).toEqual(["reviewer-a", "reviewer-b"]);
+	});
+});

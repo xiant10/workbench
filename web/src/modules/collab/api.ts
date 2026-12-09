@@ -110,6 +110,8 @@ export type Question = {
 	asked_at: string;
 	answered_at?: string;
 	readdressed_at?: string;
+	/** When it was withdrawn or closed. */
+	ended_at?: string;
 };
 export type Workflow = { work_group_id: string; version: number; stages: Stage[]; rounds: number; lead: string; auto_start: boolean; updated_by: string; updated_at: string };
 /** Where a result takes an item: a stage and its holder (or holders, one picked at the move), done, or the lead when it went back too often. */
@@ -250,6 +252,9 @@ export const acceptOffer = (id: string) => postJSON<Offer>(`${base}/offers/${id}
 export const declineOffer = (id: string, note: string) => postJSON<Offer>(`${base}/offers/${id}/decline`, { note });
 export const withdrawOffer = (id: string) => postJSON<Offer>(`${base}/offers/${id}/withdraw`, {});
 
+/** A member ID's name, current or former (`former`), from collab's names route. */
+export type Named = { user_id: string; display_name: string; agent: boolean; former: boolean };
+export const peopleNames = async (ids: string[]) => (await request<{ people: Named[] }>(`${base}/people/names?ids=${ids.map(encodeURIComponent).join(",")}`)).people;
 export const findPeople = async (q: string) => (await request<{ people: Person[] }>(`${base}/people?q=${encodeURIComponent(q)}&limit=200`)).people;
 export const listUnits = async () => (await request<{ units: Unit[] }>(`${base}/units`)).units;
 

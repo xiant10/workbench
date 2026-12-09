@@ -5,7 +5,7 @@ import { Link } from "react-router-dom";
 import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar, Menu, useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { advanceItem, getWorkGroup, type Item, listHandoffs, outputProblems, putAtStage, setHolding, type Stage, type WorkGroup, type Workflow } from "./api.ts";
+import { advanceItem, eventsPage, getWorkGroup, type Item, listHandoffs, outputProblems, putAtStage, setHolding, type Stage, type WorkGroup, type Workflow } from "./api.ts";
 import { formOutput } from "./outputs.ts";
 import { usePeople } from "./usePeople.ts";
 import { RunnerWaiting, useNoRunner } from "./runners.tsx";
@@ -13,6 +13,8 @@ import { StageHandoff } from "./team.tsx";
 import { AgentWorkRow, useAgentWork } from "./agentWork.tsx";
 import { mustAgree } from "./WorkflowEditor.tsx";
 import { FlowDiagram, flowOf } from "./WorkflowFlow.tsx";
+import { usePaged } from "../../lib/paged.tsx";
+import { stageActors, taskHolders } from "./activity.ts";
 import { stageStep } from "./layout.ts";
 
 /** The route on a list's page, drawn as a flow with each stage's open tasks, and for a list owner, the editor. */
@@ -179,6 +181,8 @@ export function TaskWorkflow({ item }: { item: Item }) {
 	});
 	const holders = useHolders();
 	const noRunner = useNoRunner();
+	// The task page reads the same events for its Activity; the diagram names who did each stage from them.
+	const events = usePaged(["events", item.id], (cursor) => eventsPage(item.id, cursor));
 	const put = useMutation({ mutationFn: (stage?: string) => putAtStage(item.id, stage), onSuccess: done, onError: failed });
 	// TaskStatus says an agent told about the task is working on it, and RunnerWaiting that its runner isn't connected.
 	const work = useAgentWork([item], { runs: true }).get(item.id);
@@ -199,7 +203,14 @@ export function TaskWorkflow({ item }: { item: Item }) {
 	return (
 		<section className="task-workflow" aria-label={t("Workflow")}>
 			{stage !== null && <StageNow stages={workflow.stages} stage={stage} who={item.owners.length > 0 ? item.owners : stage.holders} since={handoffs.data?.findLast((handoff) => handoff.to_stage === stage.id)?.at} rounds={place.rounds} maxRounds={workflow.rounds} />}
-			<FlowDiagram compact stages={flowOf(workflow.stages)} current={stage?.id ?? undefined} autoStart={workflow.auto_start} noRunner={noRunner} />
+			<FlowDiagram
+				compact
+				stages={stage === null ? flowOf(workflow.stages) : taskHolders(flowOf(workflow.stages), stage.id, item.owners, stageActors(events.data ?? []))}
+				current={stage?.id ?? undefined}
+				autoStart={workflow.auto_start}
+				noRunner={noRunner}
+				hideHolders={stage === null}
+			/>
 			{stage !== null && <RunnerWaiting holders={item.owners.length > 0 ? item.owners : stage.holders} stages={[stage.name]} noRunner={noRunner} />}
 			{stage !== null ? (
 				<>

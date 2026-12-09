@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MessageCircleQuestion } from "lucide-react";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useI18n } from "../../lib/i18n.tsx";
 import { useFeedback } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
-import { answerQuestion, type Handoff, type Item, listHandoffs, type Question, withdrawQuestion } from "./api.ts";
+import { answerQuestion, type Handoff, type Item, listHandoffs, listQuestions, type Question, withdrawQuestion } from "./api.ts";
 import { shownValue } from "./outputs.ts";
 import { usePeople } from "./usePeople.ts";
 
@@ -44,6 +44,7 @@ function useRefresh(item: Item) {
 		void client.invalidateQueries({ queryKey: ["item", item.id] });
 		void client.invalidateQueries({ queryKey: ["items"] });
 		void client.invalidateQueries({ queryKey: ["events", item.id] });
+		void client.invalidateQueries({ queryKey: ["questions", item.id] });
 	};
 }
 
@@ -100,12 +101,22 @@ export function useHandoffs(item: Item) {
 	return new Map((handoffs.data ?? []).map((handoff) => [handoff.id, handoff]));
 }
 
-/** What a workflow move handed on: its note, and each output under its field's title. */
-export function HandoffResult({ handoff, item }: { handoff: Handoff | undefined; item: Item }) {
-	if (handoff === undefined) return null;
-	const stage = item.workflow?.workflow.stages.find((each) => each.id === handoff.from_stage);
-	const keys = Object.keys(handoff.output);
-	if (handoff.note === "" && keys.length === 0) return null;
+/** Every question on a task, with its answer or how it ended, for its Activity. */
+export function useQuestions(item: Item) {
+	const questions = useQuery({ queryKey: ["questions", item.id, item.version], queryFn: () => listQuestions(item.id), refetchInterval: 15_000, staleTime: 10_000 });
+	return questions.data ?? item.questions ?? [];
+}
+
+/**
+ * What a workflow move handed on: its note, and each output under its field's title. `children`, such as the report its maker
+ * commented just before, goes in the same box.
+ */
+export function HandoffResult({ handoff, item, children }: { handoff: Handoff | undefined; item: Item; children?: ReactNode }) {
+	const stage = handoff === undefined ? undefined : item.workflow?.workflow.stages.find((each) => each.id === handoff.from_stage);
+	const keys = handoff === undefined ? [] : Object.keys(handoff.output);
+	const extra = children !== undefined && children !== null && children !== false;
+	if ((handoff === undefined || (handoff.note === "" && keys.length === 0)) && !extra) return null;
+	if (handoff === undefined) return <div className="move-result handoff-result">{children}</div>;
 	const order = [...(stage?.outputs?.order ?? []).filter((key) => keys.includes(key)), ...keys.filter((key) => !(stage?.outputs?.order ?? []).includes(key))];
 	return (
 		<div className="move-result handoff-result">
@@ -131,6 +142,7 @@ export function HandoffResult({ handoff, item }: { handoff: Handoff | undefined;
 					})}
 				</dl>
 			)}
+			{children}
 		</div>
 	);
 }
