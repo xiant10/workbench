@@ -135,8 +135,11 @@ export type WorkbenchModule = {
 	recordPanels?: RecordPanel[];
 	/** A line on its drafts' and Done-for-you cards, such as where a draft goes and what happens on confirming. */
 	DraftNote?: ComponentType<DraftNoteProps>;
-	/** Controls in a conversation's header, such as a switch kept in the session's metadata, and what they show. */
-	SessionTools?: ComponentType<{ session: SessionInfo; agent: string }>;
+	/**
+	 * Controls in a conversation's header, such as a switch kept in the session's metadata, and what they show.
+	 * `finishedTools` counts the tool calls finished in the conversation so far, so a tool can read again after one.
+	 */
+	SessionTools?: ComponentType<{ session: SessionInfo; agent: string; finishedTools?: number }>;
 	/**
 	 * The page for a conversation whose replica is gone (`detached`, the workspace's `contracts/sessions/`), from a
 	 * module that keeps such conversations. The shell uses the first module that has one.

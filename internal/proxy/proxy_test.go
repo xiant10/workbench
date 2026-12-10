@@ -428,3 +428,26 @@ func TestVoiceNeedsASession(t *testing.T) {
 		t.Fatalf("status = %d", w.Code)
 	}
 }
+
+// A workspace file comes through as t10-sandbox sends it: a download, never a
+// page on Workbench's origin, with the person's own token and the query kept.
+func TestModuleKeepsADownloadsHeaders(t *testing.T) {
+	var got, auth string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, auth = r.URL.RequestURI(), r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", `attachment; filename="page.html"`)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write([]byte("<script>alert(1)</script>"))
+	}))
+	defer upstream.Close()
+	p := New(nil, module(t, "sandbox", upstream.URL), nil)
+	w := httptest.NewRecorder()
+	p.Module(w, httptest.NewRequest("GET", "/api/modules/sandbox/me/workspaces/ti.r0.1/file?path=page.html", nil), "sandbox", "me/workspaces/ti.r0.1/file", "person-token")
+	if got != "/v1/me/workspaces/ti.r0.1/file?path=page.html" || auth != "Bearer person-token" {
+		t.Fatalf("upstream got %q with %q", got, auth)
+	}
+	if w.Header().Get("Content-Disposition") != `attachment; filename="page.html"` || w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("Content-Type") != "application/octet-stream" {
+		t.Errorf("headers: %v", w.Header())
+	}
+}

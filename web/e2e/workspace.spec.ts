@@ -1,0 +1,166 @@
+import { expect, test, type Page } from "@playwright/test";
+
+// A conversation's workspace (the workspace's openspec workbench/files and agent-control/workspace-network specs),
+// against a fake t10-sandbox and agents module: everything under /api is mocked, so this needs only the page.
+
+type World = {
+	/** The conversation's files, or undefined for a conversation with no workspace. */
+	files?: { path: string; type: string; size: number; modified: string }[];
+	metadata?: Record<string, unknown>;
+	listed: number;
+	ceiling?: "off" | "allowlist" | "public";
+	published?: Record<string, unknown>;
+	sent: { method: string; path: string; body?: unknown }[];
+};
+
+const at = new Date(Date.now() - 60_000).toISOString();
+
+async function open(page: Page, path: string, world: World) {
+	// The agent's stream stays open, and the test pushes events into it.
+	await page.addInitScript((frame) => {
+		const original = window.fetch;
+		window.fetch = (input, init) => {
+			const accept = new Headers(init?.headers).get("accept") ?? "";
+			if (String(input).endsWith("/agent") && accept.includes("text/event-stream")) {
+				const body = new ReadableStream({
+					start: (controller) => {
+						controller.enqueue(new TextEncoder().encode(frame));
+						(window as unknown as { push: (event: unknown) => void }).push = (event) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ params: event })}\n\n`));
+					},
+				});
+				return Promise.resolve(new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } }));
+			}
+			return original(input, init);
+		};
+	}, `data: ${JSON.stringify({ params: { type: "snapshot", busy: false, inbox: [], tasks: [] } })}\n\n`);
+	await page.route("**/auth/session", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
+	await page.route("**/api/**", (route) => {
+		const request = route.request();
+		const { pathname } = new URL(request.url());
+		const method = request.method();
+		const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+		const body = request.postData() ? (request.postDataJSON() as Record<string, unknown>) : undefined;
+		if (pathname === "/api/me") return json({ user_id: "usr_alice", display_name: "Alice", sign_in_name: "alice", active_tenant: "ten_a", tenants: [{ id: "ten_a", name: "Acme", role: "admin" }] });
+		if (pathname === "/api/config") {
+			return json({
+				agents: ["ti"], profiles: ["chat"], voice: false, account_url: "http://auth.test/v1/account", unavailable_modules: [],
+				modules: [{ id: "sandbox", api_version: 1, features: [] }, { id: "agents", api_version: 1, features: [] }],
+			});
+		}
+		if (pathname === "/api/preferences") return json({ language: "en", languages: ["en", "zh-Hans"] });
+		if (pathname === "/api/auto-apply") return json({ modules: [] });
+		if (pathname === "/api/modules/sandbox/me/workspaces/ti.r0.1/files") {
+			world.listed++;
+			return world.files === undefined ? json({ error: "not_found", message: "this conversation has no workspace" }, 404) : json({ files: world.files });
+		}
+		if (pathname === "/api/modules/sandbox/me/workspaces/ti.r0.1/file") {
+			return route.fulfill({ status: 200, contentType: "application/octet-stream", headers: { "content-disposition": 'attachment; filename="summary.md"', "x-content-type-options": "nosniff" }, body: "# Summary\n" });
+		}
+		if (pathname === "/api/modules/agents/settings") {
+			return json({ agents: [{ name: "ti", title: "Ti Assistant", customizable: true, picker: true }], default_agent: "ti", platform_default: "ti", disabled_agents: [] });
+		}
+		if (pathname === "/api/modules/agents/admin/agents/ti/config") {
+			if (method === "PUT") {
+				world.sent.push({ method, path: pathname, body });
+				world.published = (body as { content: Record<string, unknown> }).content;
+			}
+			return json({
+				config: { agent: "ti", version: world.published ? 1 : 0, digest: "d", content: world.published ?? {}, updated_by: "usr_alice", updated_at: at },
+				draft: null, models: [], keep_tools: [], workspace_network_ceiling: world.ceiling ?? "off",
+			});
+		}
+		if (pathname === "/api/modules/agents/admin/agents/ti/config/draft") {
+			world.sent.push({ method, path: pathname, body });
+			const content = (body as { content?: Record<string, unknown> } | undefined)?.content ?? {};
+			return json({ config: { agent: "ti", version: 0, digest: "d", content: {}, updated_by: "", updated_at: at }, draft: { content, base_version: 0, updated_at: at, problems: [] }, models: [], keep_tools: [], workspace_network_ceiling: world.ceiling ?? "off" });
+		}
+		if (pathname.endsWith("/notifications")) return json({ notifications: [], cursor: "" });
+		if (pathname.startsWith("/api/modules/") || pathname.startsWith("/api/org/")) return json({ items: [], people: [], units: [], agents: [], tools: [], skills: [], versions: [], teammates: [], connectors: [] });
+		if (method === "GET") return route.fulfill({ status: 200, contentType: "text/event-stream", body: `data: ${JSON.stringify({ params: { type: "snapshot", busy: false, inbox: [], tasks: [] } })}\n\n` });
+		const agentMethod = request.headers()["agent-method"] ?? "";
+		const session = { sessionId: "ti.r0.1", profile: "chat", createdAt: Date.now(), lastActiveAt: Date.now(), busy: false, capabilities: ["steer"], metadata: world.metadata ?? { title: "Numbers" } };
+		const result =
+			agentMethod === "agents.list" ? { agents: [{ name: "ti", title: "Ti Assistant" }] }
+			: agentMethod === "session.list" ? { sessions: [session] }
+			: agentMethod === "session.get" ? session
+			: agentMethod === "session.messages" ? { messages: [] }
+			: {};
+		return json({ jsonrpc: "2.0", id: 1, result });
+	});
+	await page.goto(path);
+}
+
+const push = (page: Page, event: Record<string, unknown>) => page.evaluate((e) => (window as unknown as { push: (event: unknown) => void }).push(e), event);
+
+test.describe("A conversation's Files", () => {
+	test("a file the agent writes appears without a reload, and downloads as a file", async ({ page }) => {
+		const world: World = { files: [], listed: 0, sent: [] };
+		await open(page, "/t/ten_a/c/ti.r0.1", world);
+		const button = page.getByTestId("workspace-files");
+		await expect(button).toBeVisible();
+		await button.click();
+		const panel = page.getByRole("dialog", { name: "Files" });
+		await expect(panel.getByText("No files yet")).toBeVisible();
+
+		world.files = [
+			{ path: "summary.md", type: "file", size: 2048, modified: at },
+			{ path: "data", type: "dir", size: 0, modified: at },
+			{ path: "data/numbers.csv", type: "file", size: 12, modified: at },
+		];
+		await push(page, { type: "tool.started", callId: "c1", name: "workspace:workspace_write", turnId: "t1" });
+		await push(page, { type: "tool.finished", callId: "c1", isError: false, turnId: "t1" });
+		await expect(panel.getByText("summary.md")).toBeVisible();
+		await expect(panel.getByText("numbers.csv")).toBeVisible();
+		await expect(button.locator(".badge")).toHaveText("2");
+
+		const download = page.waitForEvent("download");
+		await panel.getByRole("link", { name: "Download summary.md" }).click();
+		expect((await download).suggestedFilename()).toBe("summary.md");
+	});
+
+	test("a conversation with no workspace shows no Files", async ({ page }) => {
+		const world: World = { listed: 0, sent: [] };
+		await open(page, "/t/ten_a/c/ti.r0.1", world);
+		await expect.poll(() => world.listed).toBeGreaterThan(0);
+		await expect(page.getByTestId("workspace-files")).toHaveCount(0);
+	});
+
+	test("a test chat of a draft shows no Files and asks for none", async ({ page }) => {
+		const world: World = { files: [{ path: "hello.py", type: "file", size: 12, modified: at }], metadata: { title: "Test", configDraft: true, simulate: true }, listed: 0, sent: [] };
+		await open(page, "/t/ten_a/c/ti.r0.1", world);
+		await expect(page.getByRole("heading", { name: "Test" })).toBeVisible();
+		await expect(page.getByTestId("workspace-files")).toHaveCount(0);
+		expect(world.listed).toBe(0);
+	});
+});
+
+test.describe("Workspace internet", () => {
+	test("under an allowlist ceiling: off and listed sites only, and the list is published", async ({ page }) => {
+		const world: World = { listed: 0, sent: [], ceiling: "allowlist" };
+		await open(page, "/t/ten_a/agents/ti", world);
+		await page.getByTestId("agent-tab-network").click();
+		await expect(page.getByTestId("network-off")).toBeChecked();
+		await expect(page.getByTestId("network-allowlist")).toBeVisible();
+		await expect(page.getByTestId("network-public")).toHaveCount(0);
+		await page.getByTestId("network-allowlist").check();
+		await page.getByTestId("network-domains").fill("PyPI.org\n*.pythonhosted.org\n\n");
+		await expect
+			.poll(() => world.sent.filter((s) => s.path.endsWith("/draft") && s.method === "PUT").map((s) => JSON.stringify((s.body as { content: unknown }).content)).pop())
+			.toBe(JSON.stringify({ workspaceNetwork: { mode: "allowlist", domains: ["pypi.org", "*.pythonhosted.org"] } }));
+	});
+
+	test("all public sites carries its warning", async ({ page }) => {
+		const world: World = { listed: 0, sent: [], ceiling: "public" };
+		await open(page, "/t/ten_a/agents/ti", world);
+		await page.getByTestId("agent-tab-network").click();
+		await page.getByTestId("network-public").check();
+		await expect(page.getByRole("note")).toContainText("can send data to any public site");
+	});
+
+	test("with the ceiling off, the setting isn't shown", async ({ page }) => {
+		const world: World = { listed: 0, sent: [], ceiling: "off" };
+		await open(page, "/t/ten_a/agents/ti", world);
+		await expect(page.getByTestId("agent-tab-instructions")).toBeVisible();
+		await expect(page.getByTestId("agent-tab-network")).toHaveCount(0);
+	});
+});

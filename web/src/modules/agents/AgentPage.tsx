@@ -23,6 +23,8 @@ import {
 	getAgentSettings,
 	getVariableCatalog,
 	previewGreeting,
+	type NetworkMode,
+	type WorkspaceNetwork,
 } from "./api.ts";
 
 /** The limits control enforces on publish, shown as the admin types. */
@@ -35,8 +37,17 @@ const GREETING_LANGUAGES = ["zh", "en"];
 /** A pause in typing this long saves the draft. */
 const SAVE_MS = 800;
 
-type Tab = "instructions" | "tools" | "skills" | "model" | "greeting" | "reach" | "history";
-const TABS: Record<Tab, string> = { instructions: "Instructions", tools: "Tools", skills: "Skills", model: "Model", greeting: "Call greeting", reach: "What it can do", history: "History" };
+type Tab = "instructions" | "tools" | "skills" | "model" | "network" | "greeting" | "reach" | "history";
+const TABS: Record<Tab, string> = {
+	instructions: "Instructions",
+	tools: "Tools",
+	skills: "Skills",
+	model: "Model",
+	network: "Workspace internet",
+	greeting: "Call greeting",
+	reach: "What it can do",
+	history: "History",
+};
 
 const matches = (patterns: readonly string[] | undefined, name: string) => (patterns ?? []).some((pattern) => glob(pattern, name));
 const bytes = (text: string) => new TextEncoder().encode(text).length;
@@ -59,6 +70,11 @@ export function tidy(content: AgentConfigContent): AgentConfigContent {
 	else if (off.length > 0 || on.length > 0) out.tools = { ...(off.length > 0 ? { off } : {}), ...(on.length > 0 ? { on } : {}) };
 	if ((content.skills?.off ?? []).length > 0) out.skills = { off: content.skills!.off };
 	if ((content.model ?? "") !== "") out.model = content.model;
+	const network = content.workspaceNetwork;
+	if (network !== undefined) {
+		const domains = [...new Set((network.domains ?? []).map((domain) => domain.trim().toLowerCase()).filter((domain) => domain !== ""))];
+		out.workspaceNetwork = network.mode === "allowlist" ? { mode: "allowlist", domains } : { mode: network.mode };
+	}
 	const greeting = tidyGreeting(content.greeting);
 	if (greeting !== undefined) out.greeting = greeting;
 	if (Object.keys(content.variables ?? {}).length > 0) out.variables = content.variables;
@@ -195,7 +211,7 @@ function AgentLayout({ agent, title, customizable, children }: { agent: string; 
 }
 
 /** The tabs a teammate's configuration has: it takes no calls, and its skills and model are its agent's. */
-const TEAMMATE_TABS: Tab[] = ["instructions", "tools", "reach", "history"];
+const TEAMMATE_TABS: Tab[] = ["instructions", "tools", "network", "reach", "history"];
 
 /**
  * The tenant's customization of an agent, or a teammate's own configuration: edits save as your draft, and Publish
@@ -370,7 +386,7 @@ export function Customize({ scope, testing, onTest, prepare }: { scope: ConfigSc
 				</div>
 			)}
 			<div className="tabs" role="tablist" aria-label={t("Customize")}>
-				{(teammate ? TEAMMATE_TABS : (Object.keys(TABS) as Tab[])).map((id) => (
+				{(teammate ? TEAMMATE_TABS : (Object.keys(TABS) as Tab[])).filter((id) => id !== "network" || (data.workspace_network_ceiling ?? "off") !== "off").map((id) => (
 					<button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? "tab active" : "tab"} onClick={() => setTab(id)} data-testid={`agent-tab-${id}`}>
 						{t(TABS[id])}
 					</button>
@@ -381,6 +397,7 @@ export function Customize({ scope, testing, onTest, prepare }: { scope: ConfigSc
 				{tab === "tools" && <ToolsTab agent={agent} content={content} keep={data.keep_tools} onChange={change} />}
 				{tab === "skills" && <SkillsTab agent={agent} content={content} published={published} onChange={change} />}
 				{tab === "model" && <ModelTab content={content} models={data.models} onChange={change} />}
+				{tab === "network" && <NetworkTab content={content} ceiling={data.workspace_network_ceiling ?? "off"} teammate={teammate} onChange={change} />}
 				{tab === "reach" && (
 					<ReachView
 						agent={agent}
@@ -601,6 +618,55 @@ function ModelTab({ content, models, onChange }: { content: AgentConfigContent; 
 				</select>
 			</Setting>
 			{models.length === 0 && <p className="quiet">{t("The platform offers no other model for this agent.")}</p>}
+		</div>
+	);
+}
+
+const NETWORK_MODES: NetworkMode[] = ["off", "allowlist", "public"];
+
+/**
+ * 工作区联网: how far the agent's workspace, the sandbox each of its conversations gets, may reach the internet. Choices
+ * above the platform's ceiling aren't offered; control refuses them anyway. A teammate has its own, off until set here.
+ */
+export function NetworkTab({ content, ceiling, teammate, onChange }: { content: AgentConfigContent; ceiling: NetworkMode; teammate: boolean; onChange(next: AgentConfigContent): void }) {
+	const { t } = useI18n();
+	const current = content.workspaceNetwork ?? { mode: "off" as const };
+	const allowed = NETWORK_MODES.slice(0, NETWORK_MODES.indexOf(ceiling) + 1);
+	const label: Record<NetworkMode, string> = { off: t("Off"), allowlist: t("Listed sites"), public: t("All public sites") };
+	const set = (next: WorkspaceNetwork) => onChange({ ...content, workspaceNetwork: next });
+	return (
+		<div className="skills-form">
+			<Setting
+				title={t("Workspace internet")}
+				hint={teammate ? t("Whether this teammate's workspace may reach the internet. It doesn't follow its agent's setting.") : t("Whether the agent's workspace, where it keeps files and runs code, may reach the internet.")}
+			>
+				<div role="radiogroup" aria-label={t("Workspace internet")}>
+					{allowed.map((mode) => (
+						<label key={mode} className="with-label">
+							<input type="radio" name="workspace-network" checked={current.mode === mode} onChange={() => set(mode === "allowlist" ? { mode, domains: current.domains ?? [] } : { mode })} data-testid={`network-${mode}`} />
+							{label[mode]}
+						</label>
+					))}
+				</div>
+			</Setting>
+			{current.mode === "allowlist" && (
+				<Setting title={t("Sites it may reach")} hint={t("One site per line, such as pypi.org. *.github.com allows its subdomains, not github.com itself. At most 100.")}>
+					<textarea
+						aria-label={t("Sites it may reach")}
+						rows={6}
+						value={(current.domains ?? []).join("\n")}
+						onChange={(event) => set({ mode: "allowlist", domains: event.target.value.split("\n") })}
+						data-testid="network-domains"
+					/>
+				</Setting>
+			)}
+			{current.mode === "public" && (
+				<p className="banner card-banner" role="note">
+					<TriangleAlert size={15} aria-hidden="true" />
+					{t("The agent can send data to any public site. Text it reads, such as a web page, could tell it to.")}
+				</p>
+			)}
+			<p className="quiet">{t("t10's own services and private addresses are never reachable. A change applies to the next connection, or to the next workspace for a wider one.")}</p>
 		</div>
 	);
 }

@@ -201,6 +201,8 @@ export type AgentConfigContent = {
 	skills?: { off?: string[] };
 	/** One of the model entries the platform allows. Empty keeps the agent's own. */
 	model?: string;
+	/** How far the agent's workspace may reach the internet, through t10-sandbox's proxy. Absent is off. */
+	workspaceNetwork?: WorkspaceNetwork;
 	/** What the agent says first when someone starts a call (agent-ti's docs/greeting.md). */
 	greeting?: GreetingContent;
 	/** The tenant's own context variables, by name, each from one of the agent's tools. */
@@ -249,8 +251,12 @@ export type AgentConfig = { agent: string; version: number; digest: string; cont
 /** Your unpublished edit, which only you see and only your test conversations use. */
 export type AgentConfigDraft = { content: AgentConfigContent; base_version: number; updated_at: string; problems: { text: string }[] };
 
-/** One agent's customization, your draft, and what the platform allows. */
-export type AgentConfigView = { config: AgentConfig; draft: AgentConfigDraft | null; models: string[]; keep_tools: string[] };
+/** Workspace internet: none, listed sites (a name, or *. for its subdomains), or every public site. */
+export type NetworkMode = "off" | "allowlist" | "public";
+export type WorkspaceNetwork = { mode: NetworkMode; domains?: string[] };
+
+/** One agent's customization, your draft, and what the platform allows, up to its workspace internet ceiling. */
+export type AgentConfigView = { config: AgentConfig; draft: AgentConfigDraft | null; models: string[]; keep_tools: string[]; workspace_network_ceiling?: NetworkMode };
 
 /** One published version, never changed. */
 export type AgentConfigVersion = { version: number; digest: string; content: AgentConfigContent; actor: string; reason: string; at: string };

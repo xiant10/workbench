@@ -1,0 +1,11 @@
+.sandbox-files { position: relative; }
+.sandbox-panel { position: absolute; right: 0; top: calc(100% + 0.35rem); z-index: 30; width: min(26rem, 90vw); max-height: 60vh; overflow: auto;
+	background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 0.4rem; animation: rise 0.1s ease-out; }
+.sandbox-panel header { display: flex; align-items: baseline; gap: 0.5rem; padding: 0.3rem 0.4rem 0.5rem; }
+.sandbox-panel header .spacer { flex: 1; }
+.sandbox-panel ul { list-style: none; margin: 0; padding: 0; }
+.sandbox-panel li { display: flex; align-items: center; gap: 0.45rem; padding: 0.25rem 0.4rem; border-radius: 8px; font-size: 0.86rem; }
+.sandbox-panel li:hover { background: var(--hover, rgba(127, 127, 127, 0.08)); }
+.sandbox-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sandbox-when { font-size: 0.78rem; }
+.sandbox-empty { padding: 0.5rem 0.6rem; margin: 0; }

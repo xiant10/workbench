@@ -1,5 +1,5 @@
 import { postJSON, request } from "../../lib/api.ts";
-import type { AgentConfig, AgentConfigContent, AgentConfigDraft, AgentConfigVersion } from "./api.ts";
+import type { AgentConfig, AgentConfigContent, AgentConfigDraft, AgentConfigVersion, NetworkMode } from "./api.ts";
 
 /**
  * Agent teammates: an agent account in the org, its configuration of a platform agent, who may send it work, and the
@@ -37,6 +37,7 @@ export type TeammateView = {
 	models: string[];
 	keep_tools: string[];
 	teammate_keep_tools?: string[];
+	workspace_network_ceiling?: NetworkMode;
 };
 
 /** The most a description holds, as control checks it. */

@@ -12,11 +12,12 @@ import { agents } from "./agents/module.tsx";
 import { automations } from "./automations/module.tsx";
 import { collab } from "./collab/module.tsx";
 import { sessions } from "./sessions/module.tsx";
+import { sandbox } from "./sandbox/module.tsx";
 import { appHref, appUrl, moduleFromManifest, type ModuleManifest } from "./fromManifest.tsx";
 import type { ModuleAdmin, ModuleNav, RecordPanel, ResultAction, WorkbenchModule } from "./types.ts";
 
 /** The modules this build ships, in menu order. A deployment turns them on through `MODULE_URLS`. */
-const compiled: WorkbenchModule[] = [collab, automations, knowledge, memory, sessions, agents];
+const compiled: WorkbenchModule[] = [collab, automations, knowledge, memory, sessions, sandbox, agents];
 
 /** Every route a module could own. A tenant without the module falls back to Home. */
 export const moduleRoutes = compiled.flatMap((module) => module.routes.map((route) => ({ ...route, element: <ModuleGate id={module.id}>{route.element}</ModuleGate> })));

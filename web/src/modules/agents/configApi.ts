@@ -28,7 +28,13 @@ export type ConfigApi = {
 
 /** A teammate's view as the editor reads an agent's: its kept tools are the agent's and every teammate's. */
 export function teammateConfigView(view: TeammateView): AgentConfigView {
-	return { config: view.config, draft: view.draft ?? null, models: view.models, keep_tools: [...new Set([...view.keep_tools, ...(view.teammate_keep_tools ?? [])])] };
+	return {
+		config: view.config,
+		draft: view.draft ?? null,
+		models: view.models,
+		keep_tools: [...new Set([...view.keep_tools, ...(view.teammate_keep_tools ?? [])])],
+		...(view.workspace_network_ceiling === undefined ? {} : { workspace_network_ceiling: view.workspace_network_ceiling }),
+	};
 }
 
 export function configApi(scope: ConfigScope): ConfigApi {

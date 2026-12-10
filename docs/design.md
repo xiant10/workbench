@@ -770,3 +770,16 @@ An assistant acting for a person drafts what other people would see, such as sen
 A conversation started from a task (Work on this with my agent) or a work group (Ask about this work group) carries `metadata.about: ["collab:work_item:<id>"]` or `["collab:work_group:<id>"]`, which memory reads to bring in that work group's memory for its members.
 
 Tests: `modules/memory/memory.test.ts` runs the spec's scenarios against a fake t10-memory behind `fetch`; `e2e/memory.spec.ts` runs the screens against fakes of memory, collab and the agent.
+
+## Workspaces
+
+`web/src/modules/sandbox` shows t10-sandbox (module `sandbox`, its `docs/api.md`), the per-conversation workspaces agents on agent-ti keep files and run code in. It needs no backend route of its own: `sandbox=<address>` in `MODULE_URLS` lets the module proxy pass `/api/modules/sandbox/me/workspaces/…` to t10-sandbox's owner routes with the person's own token, and t10-sandbox answers `404` for anyone else's conversation.
+
+| Where | What | Hook |
+| --- | --- | --- |
+| A conversation's header | 文件 (Files), once the conversation has a workspace (the listing answers anything but `404`): its files and folders with size and time changed, each file a download, 暂无文件 (No files yet) when it's empty. It reads again whenever a tool call in the conversation finishes, from the shell's `finishedTools` count, so a file the agent writes appears without a reload. A test chat of a draft (`metadata.simulate`, `configDraft` or `skillDraft`) shows none and asks for none | `SessionTools` |
+| An agent's Customize page, and an agent teammate's | 工作区联网 (Workspace internet): 关闭 (Off), 指定网站 (Listed sites, one per line) or 所有公开网站 (All public sites, with a warning that the agent can send data anywhere). Choices above the platform's ceiling (`workspace_network_ceiling` in the config view) aren't offered, and with a ceiling of `off` the tab isn't shown. It's the customization's `workspaceNetwork`, drafted and published with the rest; a teammate has its own | Part of the agents module's editor |
+
+Downloads keep t10-sandbox's headers through the proxy: `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox`, so a workspace's HTML never renders on Workbench's origin.
+
+Tests: `e2e/workspace.spec.ts` runs the panel and the setting against fakes of t10-sandbox, the agents module and the agent; `internal/proxy`'s `TestModuleKeepsADownloadsHeaders` checks the headers survive the proxy.
