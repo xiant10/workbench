@@ -1,4 +1,4 @@
-import { ApiError, postJSON, request } from "../../lib/api.ts";
+import { ApiError, announceSignedOut, postJSON, request } from "../../lib/api.ts";
 import type { Page } from "../../lib/paged.tsx";
 
 export type Status = "todo" | "doing" | "done" | "cancelled";
@@ -223,6 +223,79 @@ export const addComment = (id: string, body: string, mentions: string[] = []) =>
 /** Collab takes the title and kind from the URL when they're left out. */
 export const addLink = (id: string, link: { url: string; title?: string; kind?: LinkKind }) => postJSON<ItemLink>(`${base}/work-items/${id}/links`, link);
 export const removeLink = (id: string, link: string) => send<void>("DELETE", `/work-items/${id}/links/${link}`);
+/** A file on a task, as collab lists it. The same name from the same account replaces; from another, collab numbers it. */
+export type ItemFile = { id: string; name: string; size: number; mime_type: string; sha256: string; added_by: string; added_by_name?: string; created_at: string };
+/** Collab's limits per file and per task; the 50 MB per account and the tenant's are only collab's to check. */
+export const MAX_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_FILES = 10;
+const filesPath = (id: string) => `${base}/work-items/${encodeURIComponent(id)}/files`;
+/** A task's files, newest first. */
+export const listFiles = async (id: string) => (await request<{ files: ItemFile[] }>(filesPath(id))).files ?? [];
+/** Where a file downloads from, with the person's own session: collab sends it as an attachment, never as a page. */
+export const fileHref = (id: string, file: string) => `${filesPath(id)}/${encodeURIComponent(file)}`;
+export const removeFile = (id: string, file: string) => request<void>(fileHref(id, file), { method: "DELETE" });
+
+/**
+ * Adds one file to a task, its bytes as the body. XHR rather than fetch, which can't tell how much of a body has gone:
+ * `onProgress` gets the share sent, from 0 to 1. A refusal rejects with collab's code, as `request` does.
+ */
+export function uploadFile(id: string, file: Blob, name: string, onProgress?: (sent: number) => void): Promise<ItemFile> {
+	return new Promise((resolve, reject) => {
+		const xhr = new XMLHttpRequest();
+		xhr.open("POST", `${filesPath(id)}?name=${encodeURIComponent(name)}`);
+		xhr.withCredentials = true;
+		xhr.setRequestHeader("content-type", file.type === "" ? "application/octet-stream" : file.type);
+		xhr.upload.onprogress = (event) => {
+			if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded / event.total);
+		};
+		xhr.onload = () => {
+			let body: { error?: unknown; message?: unknown } | undefined;
+			try {
+				body = JSON.parse(xhr.responseText) as typeof body;
+			} catch {
+				body = undefined;
+			}
+			if (xhr.status >= 200 && xhr.status < 300) {
+				onProgress?.(1);
+				resolve(body as ItemFile);
+				return;
+			}
+			if (xhr.status === 401) announceSignedOut();
+			reject(new ApiError(xhr.status, typeof body?.error === "string" ? body.error : "http_error", typeof body?.message === "string" ? body.message : xhr.statusText));
+		};
+		xhr.onerror = () => reject(new Error("network error"));
+		xhr.onabort = () => reject(new Error("upload aborted"));
+		xhr.send(file);
+	});
+}
+
+/**
+ * What Workbench refuses before uploading: a file over 5 MB, or one that would take the task past 10 files. A file
+ * named like one the person already added replaces it, so it doesn't count. The rest are uploaded.
+ */
+export function checkUploads<F extends { name: string; size: number }>(picked: F[], files: ItemFile[], me: string): { ok: F[]; tooLarge: F[]; tooMany: F[] } {
+	const out = { ok: [] as F[], tooLarge: [] as F[], tooMany: [] as F[] };
+	const names = new Set(files.filter((file) => file.added_by === me).map((file) => file.name));
+	let count = files.length;
+	for (const file of picked) {
+		if (file.size > MAX_FILE_BYTES) out.tooLarge.push(file);
+		else if (names.has(file.name)) out.ok.push(file);
+		else if (count >= MAX_FILES) out.tooMany.push(file);
+		else {
+			count++;
+			names.add(file.name);
+			out.ok.push(file);
+		}
+	}
+	return out;
+}
+
+/** A size in people's units: 4 KB, 1.5 MB. */
+export function fileSize(bytes: number): string {
+	if (bytes < 1024) return `${bytes} B`;
+	if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+	return `${Number((bytes / 1024 / 1024).toFixed(1))} MB`;
+}
 export const sendItem = (id: string, body: Record<string, unknown>) => postJSON<Offer>(`${base}/work-items/${id}/send`, body);
 /** Finish the caller's stage: pass to the next, with the stage's outputs, or send back with what to fix. */
 export const advanceItem = (id: string, result: "pass" | "changes", note: string, to?: string, output?: Record<string, unknown>) =>

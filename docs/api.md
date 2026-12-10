@@ -57,6 +57,7 @@ The app's own origin, `http://127.0.0.1:8083` in Compose. Use `127.0.0.1`, not `
 | `POST /runner/v1/{path…}` | `t10-automations`' runner routes, `/v1/runner/{path…}`, for external teammates' runners. No session or origin check: the runner key or firing token passes through, and `t10-automations` checks it |
 | `/runner/mcp` | The tool gateway's collab tools, when `TOOLS_URL` is set, for a runner holding a firing's token |
 | `/runner/sessions/v1/...` | `t10-sessions`, when `sessions` is in `MODULE_URLS`, for a runner holding its firing's `sessions_token`: only `POST sessions/{session}/records`, `GET sessions/{session}/position` and `GET runner/deletions`. No route that reads words. Anything else is `404` |
+| `/runner/files/v1/...` | `t10-collab`, when `collab` is in `MODULE_URLS`, for a runner holding its firing's `files_token`: only `GET` and `POST work-items/{id}/files` and `GET` and `DELETE work-items/{id}/files/{file}`, with bodies up to 16 MB (collab refuses a file over 5 MB). Anything else, or a path with an empty, `.` or `..` part, is `404` |
 
 Each forward carries the trace headers, `X-Turn-ID` and `X-Session-ID`. A typed turn starts its trace here when the browser sends none.
 

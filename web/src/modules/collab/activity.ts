@@ -15,7 +15,7 @@ export type Entry =
 	| { kind: "changes"; key: string; at: string; actor: string; events: ItemEvent[] };
 
 /** Changes that fold into a short line. */
-export const SMALL_CHANGES = new Set(["link.added", "link.removed", "collaborator.added", "collaborator.removed", "item.updated", "settings.changed"]);
+export const SMALL_CHANGES = new Set(["link.added", "link.removed", "file.added", "file.replaced", "file.removed", "collaborator.added", "collaborator.removed", "item.updated", "settings.changed"]);
 
 /** How long before a hand-off a comment by its maker still reads as its report. */
 export const REPORT_WINDOW_MS = 5 * 60_000;

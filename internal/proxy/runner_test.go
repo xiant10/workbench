@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -120,5 +121,95 @@ func TestRunnerSessionsPassesItsTokenThrough(t *testing.T) {
 	off.RunnerSessions(w, httptest.NewRequest("GET", "/runner/sessions/v1/runner/deletions", nil), "v1/runner/deletions")
 	if w.Code != http.StatusNotFound {
 		t.Errorf("with no archive: %d", w.Code)
+	}
+}
+
+// A runner's file calls reach t10-collab's file routes with its files token as
+// it came and no cookie, and nothing else of collab's is reachable.
+func TestRunnerFilesPassesItsTokenThrough(t *testing.T) {
+	var got *http.Request
+	var gotBody int
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r
+		n, _ := io.Copy(io.Discard, r.Body)
+		gotBody = int(n)
+		w.Header().Set("Content-Disposition", `attachment; filename="report.md"`)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	p := New(nil, []config.Agent{{Name: "collab", URL: mustURL(t, upstream.URL)}}, nil)
+
+	// A download.
+	r := httptest.NewRequest("GET", "/runner/files/v1/work-items/wi_1/files/fil_1", nil)
+	r.Header.Set("Authorization", "Bearer files-token")
+	r.Header.Set("Cookie", "wb_session=secret")
+	w := httptest.NewRecorder()
+	p.RunnerFiles(w, r, "v1/work-items/wi_1/files/fil_1")
+	if w.Code != http.StatusOK || got == nil || got.Method != "GET" || got.URL.Path != "/v1/work-items/wi_1/files/fil_1" ||
+		got.Header.Get("Authorization") != "Bearer files-token" || got.Header.Get("Cookie") != "" ||
+		w.Header().Get("Content-Disposition") != `attachment; filename="report.md"` {
+		t.Errorf("a download: %d %v", w.Code, got)
+	}
+
+	for _, c := range []struct{ method, path, want string }{
+		{"GET", "v1/work-items/wi_1/files", "/v1/work-items/wi_1/files"},
+		{"DELETE", "v1/work-items/wi_1/files/fil_1", "/v1/work-items/wi_1/files/fil_1"},
+	} {
+		got = nil
+		r := httptest.NewRequest(c.method, "/runner/files/"+c.path, nil)
+		r.Header.Set("Authorization", "Bearer files-token")
+		w := httptest.NewRecorder()
+		p.RunnerFiles(w, r, c.path)
+		if w.Code != http.StatusOK || got == nil || got.URL.Path != c.want || got.Method != c.method {
+			t.Errorf("%s %s: %d %v", c.method, c.path, w.Code, got)
+		}
+	}
+
+	// A 5 MB upload passes whole, with its name.
+	got = nil
+	body := strings.Repeat("x", 5<<20)
+	r = httptest.NewRequest("POST", "/runner/files/v1/work-items/wi_1/files?name=report.md", strings.NewReader(body))
+	r.Header.Set("Authorization", "Bearer files-token")
+	r.Header.Set("Content-Type", "application/octet-stream")
+	w = httptest.NewRecorder()
+	p.RunnerFiles(w, r, "v1/work-items/wi_1/files")
+	if w.Code != http.StatusOK || got == nil || got.Method != "POST" || got.URL.Path != "/v1/work-items/wi_1/files" ||
+		got.URL.Query().Get("name") != "report.md" || gotBody != len(body) || got.Header.Get("Content-Type") != "application/octet-stream" {
+		t.Errorf("a 5 MB upload: %d %v %d", w.Code, got, gotBody)
+	}
+
+	for name, c := range map[string]struct{ method, path, auth string }{
+		"another collab route": {"GET", "v1/work-items/wi_1/comments", "Bearer t"},
+		"the item itself":      {"GET", "v1/work-items/wi_1", "Bearer t"},
+		"posting to a file":    {"POST", "v1/work-items/wi_1/files/fil_1", "Bearer t"},
+		"putting a file":       {"PUT", "v1/work-items/wi_1/files/fil_1", "Bearer t"},
+		"deleting the list":    {"DELETE", "v1/work-items/wi_1/files", "Bearer t"},
+		"climbing out":         {"GET", "v1/work-items/../files", "Bearer t"},
+		"climbing out a file":  {"GET", "v1/work-items/wi_1/files/..", "Bearer t"},
+		"a dot":                {"GET", "v1/work-items/./files", "Bearer t"},
+		"an empty item":        {"GET", "v1/work-items//files", "Bearer t"},
+		"an empty file":        {"GET", "v1/work-items/wi_1/files/", "Bearer t"},
+		"deeper":               {"GET", "v1/work-items/wi_1/files/fil_1/more", "Bearer t"},
+		"no version":           {"GET", "work-items/wi_1/files", "Bearer t"},
+		"no token":             {"GET", "v1/work-items/wi_1/files", ""},
+	} {
+		got = nil
+		r := httptest.NewRequest(c.method, "/runner/files/", nil)
+		if c.auth != "" {
+			r.Header.Set("Authorization", c.auth)
+		}
+		w := httptest.NewRecorder()
+		p.RunnerFiles(w, r, c.path)
+		if got != nil || (w.Code != http.StatusNotFound && w.Code != http.StatusUnauthorized) {
+			t.Errorf("%s: %d, reached %v", name, w.Code, got)
+		}
+	}
+	off := New(nil, nil, nil)
+	w = httptest.NewRecorder()
+	r = httptest.NewRequest("GET", "/runner/files/v1/work-items/wi_1/files", nil)
+	r.Header.Set("Authorization", "Bearer t")
+	off.RunnerFiles(w, r, "v1/work-items/wi_1/files")
+	if w.Code != http.StatusNotFound {
+		t.Errorf("with no collab: %d", w.Code)
 	}
 }

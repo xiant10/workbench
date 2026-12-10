@@ -13,6 +13,7 @@ import { addCollaborator, addComment, type Can, type ItemEvent, type Question, c
 import { AgentRuns } from "./AgentRuns.tsx";
 import { PersonPicker } from "./PersonPicker.tsx";
 import { SendDialog } from "./SendDialog.tsx";
+import { TaskFiles } from "./TaskFiles.tsx";
 import { TaskLinks } from "./TaskLinks.tsx";
 import { Drafts } from "../../shell/Drafts.tsx";
 import { TaskStatus } from "./TaskStatus.tsx";
@@ -390,6 +391,7 @@ function TaskEditor({ item }: { item: Item }) {
 						{can.manage_people && !participants && <PersonPicker label={t("Add collaborator")} exclude={[...item.owners, ...item.collaborators]} disabled={addPerson.isPending} onPick={(user) => addPerson.mutate(user)} />}
 					</div>
 					<TaskLinks item={item} canEdit={can.edit} />
+					<TaskFiles item={item} canEdit={can.edit} me={me.user_id} />
 					<AgentRuns item={item.id} />
 					{(can.send || can.delete || (onStage && can.cancel)) && (
 						<div className="side-actions">

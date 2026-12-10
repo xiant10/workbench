@@ -124,7 +124,7 @@ function ActivityEntry({ entry, item, type, handoffs }: { entry: Entry; item: It
 			return (
 				<li id={`activity-${entry.key}`} className="timeline-entry changes-line" data-kind="changes">
 					{dot()}
-					<div className="timeline-body">{head(<span className="timeline-what">{entry.events.map((event) => t(eventLabel(eventKey(event)))).join(" · ")}</span>, entry.actor, entry.events.at(-1)?.at ?? entry.at)}</div>
+					<div className="timeline-body">{head(<span className="timeline-what">{entry.events.map((event) => changeText(event, t)).join(" · ")}</span>, entry.actor, entry.events.at(-1)?.at ?? entry.at)}</div>
 				</li>
 			);
 		case "event": {
@@ -260,6 +260,18 @@ function handedTo(event: { kind: string; detail: Record<string, unknown> }, name
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** When an entry happened: how long ago, within a week, else its date; the full date and time on hover. */
+/** A small change's words: a file's name with the file, which people look for in the list. */
+function changeText(event: ItemEvent, t: T): string {
+	const detail = event.detail ?? {};
+	const file = typeof detail.name === "string" ? detail.name : typeof detail.file_name === "string" ? detail.file_name : "";
+	if (file !== "") {
+		if (event.kind === "file.added") return t("Added file {name}", { name: file });
+		if (event.kind === "file.replaced") return t("Replaced file {name}", { name: file });
+		if (event.kind === "file.removed") return t("Removed file {name}", { name: file });
+	}
+	return t(eventLabel(eventKey(event)));
+}
+
 function When({ at }: { at: string }) {
 	const { ago, date, dateTime } = useI18n();
 	const time = Date.parse(at);
