@@ -230,3 +230,27 @@ test("a long task shows its newest activity first, and older activity on asking"
 	await expect(entries.first()).toContainText("Picking this up");
 	expect(posted).toEqual(["Picking this up"]);
 });
+
+test("the sweeper reads System, and recent entries say how long ago", async ({ page }) => {
+	const recent = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+	// collab's sweeper marks a stalled agent and removes a departed owner as system:sweep.
+	const swept = [
+		{ id: "s2", item_id: "wi1", actor_user_id: "system:sweep", kind: "owner.departed", at: recent(5), detail: {} },
+		{ id: "s1", item_id: "wi1", actor_user_id: "system:sweep", kind: "work.agent_stalled", at: recent(120), detail: { state: "done" } },
+	];
+	events.push(...swept);
+	try {
+		await collab(page);
+		await page.goto("/t/demo/tasks/wi1");
+		const activity = page.getByTestId("activity");
+		const first = activity.locator(".timeline-entry").first();
+		await expect(first).toContainText("System");
+		await expect(first.locator("time")).toHaveText("5 minutes ago");
+		await expect(first.locator("time")).toHaveAttribute("title", /2026/);
+		await expect(activity).not.toContainText("Unnamed member");
+		// Entries older than a week show their date.
+		await expect(activity.locator(".timeline-entry").last().locator("time")).toHaveText(/Dec 2, 2026/);
+	} finally {
+		events.splice(events.length - swept.length, swept.length);
+	}
+});

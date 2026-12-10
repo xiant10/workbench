@@ -563,6 +563,19 @@ button:disabled { opacity: 0.45; cursor: default; }
 .task-main { display: flex; flex-direction: column; gap: 0.7rem; min-width: 0; }
 .title-input, .title-input:hover { font-size: 1.4rem; font-weight: 650; letter-spacing: -0.015em; border-color: transparent; background: none; padding: 0.2rem 0.4rem; margin-left: -0.4rem; width: calc(100% + 0.4rem); }
 .description-input { min-height: 120px; }
+/* The title leads the page, before the stage card. */
+.task-title { margin: 0.35rem 0 0.75rem; }
+/* The description reads as text; its editor clicks it or Edit to change it. */
+.task-description { position: relative; min-width: 0; }
+.task-description-text { padding: 0.45rem 0.6rem; margin: 0 -0.6rem; border-radius: 10px; border: 1px solid transparent; }
+.task-description-text.editable { cursor: text; }
+.task-description-text.editable:hover { border-color: var(--line); background: var(--surface); }
+.task-description-text .markdown { font-size: 0.95rem; }
+.task-description-edit { position: absolute; top: 0.2rem; right: 0; opacity: 0; transition: opacity 0.12s; }
+.task-description:hover .task-description-edit, .task-description-edit:focus-visible { opacity: 1; }
+@media (hover: none) { .task-description-edit { opacity: 1; } }
+.task-description-empty { align-self: flex-start; color: var(--muted); }
+.task-description textarea { width: 100%; min-height: 120px; resize: vertical; }
 .task-side { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 0.95rem; display: flex; flex-direction: column; gap: 1rem; position: sticky; top: 0; box-shadow: var(--shadow-sm); }
 .fields { display: grid; gap: 0.65rem; }
 .side-group h2 { margin-bottom: 0.3rem; }

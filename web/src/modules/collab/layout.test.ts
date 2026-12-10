@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { crossings, layout } from "./layout.ts";
+import { backsFrom, crossings, layout } from "./layout.ts";
 
 const line = [{ id: "build" }, { id: "review" }, { id: "test" }];
 
@@ -76,5 +76,16 @@ describe("crossings", () => {
 
 	it("finds nothing on a workflow without a split", () => {
 		expect(crossings([{ id: "a", next: [] }, { id: "b", next: [] }, { id: "c", next: [] }])).toEqual({});
+	});
+});
+
+describe("backsFrom", () => {
+	const sdlc = [{ id: "build" }, { id: "review", on_changes: "build" }, { id: "test", on_changes: "build" }, { id: "approve" }];
+	it("keeps only the current stage's way back", () => {
+		expect(backsFrom(sdlc, "review").map((stage) => stage.on_changes)).toEqual([undefined, "build", undefined, undefined]);
+	});
+	it("keeps none at a stage that sends nothing back, or with no stage", () => {
+		expect(backsFrom(sdlc, "approve").some((stage) => stage.on_changes !== undefined)).toBe(false);
+		expect(backsFrom(sdlc, undefined).some((stage) => stage.on_changes !== undefined)).toBe(false);
 	});
 });

@@ -1,13 +1,12 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { ApiError } from "./api.ts";
 import { load, save } from "./storage.ts";
+import { spaced, type Vars } from "./spacing.ts";
 
 export type Language = "en" | "zh";
 
 /** Every language the apps are written in. A deployment may offer fewer, which the auth service says. */
 export const LANGUAGES: Language[] = ["en", "zh"];
-
-type Vars = Record<string, string | number>;
 
 /** The language comes from the account page, through the saved preferences: an app shows it and never changes it. */
 type Context = {
@@ -93,7 +92,8 @@ export function I18nProvider({ catalog, children }: { catalog: Record<string, st
 	const t = useCallback(
 		(text: string, vars: Vars = {}) => {
 			const template = language === "zh" ? (catalog[text] ?? text) : text;
-			return template.replace(/\{(\w+)\}/g, (match, name: string) => String(vars[name] ?? match));
+			// Chinese spaces a Latin name or stage put into it (spacing.ts).
+			return spaced(template, vars, language === "zh");
 		},
 		[catalog, language],
 	);

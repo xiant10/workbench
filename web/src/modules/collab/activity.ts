@@ -135,12 +135,13 @@ export function stageActors(events: ItemEvent[]): Record<string, string> {
 }
 
 /**
- * A task's stages as its diagram names them: who passed each stage they did, who holds the current one, and for stages not
- * reached yet, the workflow's holders.
+ * A task's stages as its diagram names them: who passed each stage they did, who holds the current one (its owners, or
+ * nobody), and for stages not reached yet, the workflow's holders.
  */
 export function taskHolders<S extends { id: string; holders: string[] }>(stages: S[], current: string | undefined, owners: string[], actors: Record<string, string>): S[] {
 	return stages.map((stage) => {
-		if (stage.id === current) return owners.length > 0 ? { ...stage, holders: owners } : stage;
+		// The stage it's at is held by the task's owners only: with none, nobody holds it.
+		if (stage.id === current) return { ...stage, holders: owners };
 		const actor = actors[stage.id];
 		return actor === undefined ? stage : { ...stage, holders: [actor] };
 	});

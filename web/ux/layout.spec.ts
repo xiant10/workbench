@@ -88,6 +88,8 @@ test("task drafts survive navigation and reload, then save before reaching the a
 	expect((await title.boundingBox())!.height).toBeGreaterThan(50);
 	await expect.poll(() => title.evaluate(e => e.scrollHeight <= e.clientHeight)).toBe(true);
 	await title.fill("My revised proposal");
+	// The description reads as text until its editor opens it.
+	await page.getByRole("button", { name: /^(Add a description|Edit description)$/ }).first().click();
 	await page.getByRole("textbox", { name: "Description", exact: true }).fill("Updated scope for the agent");
 	await page.getByRole("link", { name: "Tasks", exact: true }).click(); await page.goBack();
 	await expect(title).toHaveValue("My revised proposal"); await page.reload();
@@ -123,7 +125,8 @@ test("restored drafts still detect teammate conflicts and Keep mine uses the lat
 	await expect(page.getByText("Someone else changed this task. Yours is kept below.")).toBeVisible();
 	await page.getByRole("button", { name: "Keep mine", exact: true }).click();
 	await expect(page.getByText("Someone else changed this task. Yours is kept below.")).toHaveCount(0);
-	await expect(page.locator(".draft-status")).toHaveText("Saved");
+	// Saved: nothing left to save, so the bar says nothing about it.
+	await expect(page.locator(".draft-status")).toHaveCount(0);
 	await page.reload();
 	await expect(page.getByRole("textbox", { name: "Title", exact: true })).toHaveValue("My local title");
 });

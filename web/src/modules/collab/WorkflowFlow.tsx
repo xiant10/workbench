@@ -3,7 +3,7 @@ import { type CSSProperties, type DragEvent, useEffect, useLayoutEffect, useRef,
 import { useI18n } from "../../lib/i18n.tsx";
 import { Avatar } from "../../lib/ui.tsx";
 import type { Stage, Way } from "./api.ts";
-import { type Edge, type Layout, layout } from "./layout.ts";
+import { backsFrom, type Edge, type Layout, layout } from "./layout.ts";
 import type { OutputDraft, OutputKind } from "./outputs.ts";
 import { usePeople } from "./usePeople.ts";
 import "./flow.css";
@@ -75,6 +75,7 @@ export function FlowDiagram({
 	nameOf,
 	noRunner,
 	hideHolders,
+	backs: whichBacks = "all",
 }: {
 	stages: FlowStage[];
 	current?: string;
@@ -88,6 +89,8 @@ export function FlowDiagram({
 	noRunner?: Set<string>;
 	/** Stages only, for a task that isn't on the workflow: naming holders would say they're on it. */
 	hideHolders?: boolean;
+	/** Which ways back to draw: every one (the editor, a work group), or only the current stage's (a task). */
+	backs?: "all" | "current";
 }) {
 	const { t } = useI18n();
 	const people = usePeople();
@@ -106,7 +109,7 @@ export function FlowDiagram({
 	const at = stages.findIndex((stage) => stage.id === current);
 	const laid = layout(stages);
 	const branched = laid.branched;
-	const back = lanes(stages, laid.column);
+	const back = lanes(whichBacks === "current" ? backsFrom(stages, current) : stages, laid.column);
 	const columns = laid.columns + 2;
 	const canvas = useRef<HTMLDivElement>(null);
 	const backs: Back[] = back.map((edge) => ({ from: edge.stage.id, to: edge.stage.on_changes ?? "", text: t("{from} sends changes back to {to}", { from: edge.stage.name, to: edge.toName }) }));
@@ -167,7 +170,7 @@ export function FlowDiagram({
 								{counts !== undefined && (counts[stage.id] ?? 0) > 0 && <span className="flow-count">{t("{n} open", { n: counts[stage.id] ?? 0 })}</span>}
 								{problems.length > 0 && <AlertCircle size={14} className="flow-problem" aria-label={problems.join(". ")} />}
 								{/* On the task page the line above the flow names the stage, so the compact flow leaves the room to its name. */}
-								{index === at && compact !== true && <span className="flow-here">{t("Here")}</span>}
+								{index === at && <span className="flow-here">{t("Now")}</span>}
 							</span>
 							{hideHolders !== true && <span className="flow-holders">
 								{stage.holders.filter((holder) => holder !== "").length === 0 ? (

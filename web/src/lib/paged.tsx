@@ -31,7 +31,8 @@ export function usePaged<T>(queryKey: QueryKey, fetchPage: (cursor: string) => P
 		refetch: query.refetch,
 		hasMore: query.hasNextPage,
 		loadingMore: query.isFetchingNextPage,
-		loadMore: () => void query.fetchNextPage(),
+		/** Loads the next page; the promise settles once it is in, for a caller that waits on it. */
+		loadMore: () => query.fetchNextPage(),
 	};
 }
 

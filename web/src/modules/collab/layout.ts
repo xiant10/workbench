@@ -125,3 +125,11 @@ export function crossings(stages: { id: string; next: Way[] }[]): Record<string,
 	});
 	return found;
 }
+
+/**
+ * On a task, only the way back from the stage it's at is drawn: the stages with every other `on_changes` left out, so their
+ * lanes take no room. With no current stage, none is drawn.
+ */
+export function backsFrom<S extends { id: string; on_changes?: string }>(stages: S[], current: string | undefined): S[] {
+	return stages.map((stage) => (stage.id === current || stage.on_changes === undefined ? stage : { ...stage, on_changes: undefined }));
+}

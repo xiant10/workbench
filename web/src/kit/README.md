@@ -5,6 +5,11 @@ storage, the UI primitives and the stylesheet. An app holds a checked copy under
 the workspace's `scripts/sync-modkit.sh`, and `make check` fails if one drifts. Change it
 here. It holds no app's strings: each app passes its own catalog to `I18nProvider`.
 
+`spacing.ts` is how `t()` fills a template's `{name}` places. In Chinese it puts a space between a Chinese
+character and a value's Latin letter or digit next to it ("由 sample-member 负责"), and none for a Chinese
+value, next to Chinese punctuation, or where the template has a space already, so no catalog string needs
+spaces written around a name. Its test is `testdata/web/spacing.test.ts`, in `make test-web`.
+
 `frame.tsx` is the frame every app draws: `Frame` (a hideable rail, a drawer on a phone),
 `Rail` (the app's own sections, then the same Apps list everywhere) and `AccountMenu`
 (workspaces, Account, the app's own settings, one Sign out, in that order in

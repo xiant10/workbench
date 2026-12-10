@@ -7,7 +7,6 @@ import { Avatar } from "../../lib/ui.tsx";
 import { useWorkspace } from "../../shell/workspace.ts";
 import { getWorkGroup, type Item, listHandoffs, type Stage, type WorkGroup, type Workflow } from "./api.ts";
 import { type AgentWork, AgentWorkBadge, needsPerson, useAgentWork, useAgentWorkText } from "./agentWork.tsx";
-import { HandoffResult } from "./Questions.tsx";
 import { stageStep } from "./layout.ts";
 import { usePeople } from "./usePeople.ts";
 import "./team.css";
@@ -269,11 +268,11 @@ function BoardAttention({ items, work }: { items: Item[]; work: Map<string, Agen
 }
 
 /**
- * On a task at a stage: the hand-off that brought it there, with who made it, the note and what the stage handed on, so
- * its holder starts from it as an agent does from its brief; and each earlier stage's latest outputs, folded.
+ * On a task at a stage: the hand-off that brought it there, in one line: who, from which stage, and when, with Show in
+ * Activity. Its note and outputs are in that Activity entry, read once there.
  */
-export function StageHandoff({ item }: { item: Item }) {
-	const { t, ago } = useI18n();
+export function StageHandoff({ item, onShow }: { item: Item; onShow?: (handoff: string) => void }) {
+	const { t, ago, dateTime } = useI18n();
 	const { name } = usePeople();
 	const handoffs = useQuery({ queryKey: ["handoffs", item.id, item.version], queryFn: () => listHandoffs(item.id), enabled: item.work_group_id !== undefined, staleTime: 30_000 });
 	const place = item.workflow;
@@ -281,49 +280,29 @@ export function StageHandoff({ item }: { item: Item }) {
 	if (place === undefined || place.stage === null || all.length === 0) return null;
 	const stages = place.workflow.stages;
 	const stageName = (id: string | undefined) => stages.find((stage) => stage.id === id)?.name ?? "";
-	const latest = all.findLast((handoff) => handoff.to_stage === place.stage?.id);
-	const shown = latest !== undefined && (latest.note !== "" || Object.keys(latest.output).length > 0) ? latest : undefined;
-	const here = stages.findIndex((stage) => stage.id === place.stage?.id);
-	// Each earlier stage's latest pass that handed something on, besides the one shown above.
-	const earlier = stages.slice(0, Math.max(here, 0)).flatMap((stage) => {
-		const pass = all.findLast((handoff) => handoff.from_stage === stage.id && handoff.result === "pass" && Object.keys(handoff.output).length > 0);
-		return pass === undefined || pass.id === shown?.id ? [] : [pass];
-	});
-	if (shown === undefined && earlier.length === 0) return null;
+	const shown = all.findLast((handoff) => handoff.to_stage === place.stage?.id);
+	if (shown === undefined) return null;
 	return (
-		<>
-			{shown !== undefined && (
-				<div className={`task-handoff${shown.result === "changes" ? " changes" : ""}`} aria-label={t("Handed on")} role="group">
-					<div className="task-handoff-head">
-						<Avatar name={name(shown.by)} size={20} />
-						<strong>{name(shown.by)}</strong>
-						{shown.by.startsWith("acc_") && <Bot size={12} aria-label={t("Agent")} />}
-						<span>
-							{shown.result === "changes"
-								? t("sent it back from {from} with changes", { from: stageName(shown.from_stage) })
-								: shown.result === "pass"
-									? t("passed {from}", { from: stageName(shown.from_stage) })
-									: t("put it at {stage}", { stage: stageName(shown.to_stage) })}
-						</span>
-						<span className="quiet">· {ago(Date.parse(shown.at))}</span>
-					</div>
-					<HandoffResult handoff={shown} item={item} />
-				</div>
+		<div className={`task-handoff-line${shown.result === "changes" ? " changes" : ""}`} aria-label={t("Handed on")} role="group">
+			<Avatar name={name(shown.by)} size={20} />
+			<strong>{name(shown.by)}</strong>
+			{shown.by.startsWith("acc_") && <Bot size={12} aria-label={t("Agent")} />}
+			<span>
+				{shown.result === "changes"
+					? t("sent it back from {from} with changes", { from: stageName(shown.from_stage) })
+					: shown.result === "pass"
+						? t("passed {from}", { from: stageName(shown.from_stage) })
+						: t("put it at {stage}", { stage: stageName(shown.to_stage) })}
+			</span>
+			<time className="quiet" dateTime={shown.at} title={dateTime(shown.at)}>
+				· {ago(Date.parse(shown.at))}
+			</time>
+			{onShow !== undefined && (
+				<button type="button" className="link" onClick={() => onShow(shown.id)}>
+					{t("Show in Activity")}
+				</button>
 			)}
-			{earlier.length > 0 && (
-				<details className="task-earlier">
-					<summary>{t("What earlier stages handed on ({n})", { n: earlier.length })}</summary>
-					<div>
-						{earlier.map((handoff) => (
-							<div key={handoff.id}>
-								<h4>{t("{stage}, by {name}", { stage: stageName(handoff.from_stage), name: name(handoff.by) })}</h4>
-								<HandoffResult handoff={handoff} item={item} />
-							</div>
-						))}
-					</div>
-				</details>
-			)}
-		</>
+		</div>
 	);
 }
 

@@ -21,6 +21,12 @@ describe("personName", () => {
 		expect(personName("usr_0d37e6746f29", "Carol Diaz", t as never)).toBe("Carol Diaz");
 	});
 
+	it("calls a system actor System, and only an unnamed person or agent Unnamed member", () => {
+		expect(personName("system:sweep", undefined, t as never)).toBe("System");
+		expect(personName("acc_8aad12", undefined, t as never)).toBe("Unnamed member ad12");
+		expect(personName("acc_8aad12", "Builder", t as never)).toBe("Builder");
+	});
+
 	it("tells unnamed people apart", () => {
 		expect(personName("usr_0d37e6746f29", "", t as never)).toBe("Unnamed member 6f29");
 		expect(personName("usr_501eef4c5d73", undefined, t as never)).toBe("Unnamed member 5d73");
