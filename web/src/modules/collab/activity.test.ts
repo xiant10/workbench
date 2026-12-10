@@ -131,7 +131,7 @@ describe("taskHolders", () => {
 	it("names who did each passed stage, who holds this one, and the workflow's holders after", () => {
 		expect(taskHolders(stages, "test", ["tester-2"], { build: "builder", review: "reviewer-a" }).map((stage) => stage.holders)).toEqual([["builder"], ["reviewer-a"], ["tester-2"], ["lead"]]);
 	});
-	it("keeps a stage's holders when the task has no owner there yet", () => {
-		expect(taskHolders(stages, "review", [], {})[1]?.holders).toEqual(["reviewer-a", "reviewer-b"]);
+	it("names nobody at the current stage when the task has no owner, never the stage's configured holders", () => {
+		expect(taskHolders(stages, "review", [], {})[1]?.holders).toEqual([]);
 	});
 });

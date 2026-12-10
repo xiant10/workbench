@@ -70,16 +70,14 @@ export function TaskActivity({
 }
 
 function ActivityEntry({ entry, item, type, handoffs }: { entry: Entry; item: Item; type: ReturnType<typeof useItemType>; handoffs: Map<string, Handoff> }) {
-	const { t, dateTime } = useI18n();
+	const { t } = useI18n();
 	const { name, named } = usePeople();
 	const head = (what: ReactNode, actor = entry.actor, at = entry.at) => (
 		<div className="timeline-line">
 			<strong>{name(actor)}</strong>
 			{/* An agent account's ID starts with acc_, as auth-server issues them. */}
 			{actor.startsWith("acc_") && <span className="pill">{t("Agent")}</span>} {what}
-			<time className="timeline-when" dateTime={at}>
-				{dateTime(at)}
-			</time>
+			<When at={at} />
 		</div>
 	);
 	const dot = (actor = entry.actor) => (
@@ -90,7 +88,7 @@ function ActivityEntry({ entry, item, type, handoffs }: { entry: Entry; item: It
 	switch (entry.kind) {
 		case "comment":
 			return (
-				<li className="timeline-entry comment" data-kind="comment">
+				<li id={`activity-${entry.key}`} className="timeline-entry comment" data-kind="comment">
 					{dot()}
 					<div className="timeline-body">
 						{head(<span className="timeline-what">{t("Commented")}</span>)}
@@ -101,7 +99,7 @@ function ActivityEntry({ entry, item, type, handoffs }: { entry: Entry; item: It
 		case "handoff": {
 			const { event } = entry;
 			return (
-				<li className={`timeline-entry move ${String(event.detail.result ?? "")}`} data-kind="handoff">
+				<li id={`activity-${entry.key}`} className={`timeline-entry move ${String(event.detail.result ?? "")}`} data-kind="handoff" data-handoff={String(event.detail.handoff_id ?? "")}>
 					{dot()}
 					<div className="timeline-body">
 						{head(
@@ -124,7 +122,7 @@ function ActivityEntry({ entry, item, type, handoffs }: { entry: Entry; item: It
 			return <QuestionEntry question={entry.question} name={name} />;
 		case "changes":
 			return (
-				<li className="timeline-entry changes-line" data-kind="changes">
+				<li id={`activity-${entry.key}`} className="timeline-entry changes-line" data-kind="changes">
 					{dot()}
 					<div className="timeline-body">{head(<span className="timeline-what">{entry.events.map((event) => t(eventLabel(eventKey(event)))).join(" · ")}</span>, entry.actor, entry.events.at(-1)?.at ?? entry.at)}</div>
 				</li>
@@ -132,7 +130,7 @@ function ActivityEntry({ entry, item, type, handoffs }: { entry: Entry; item: It
 		case "event": {
 			const { event } = entry;
 			return (
-				<li className="timeline-entry" data-kind="event">
+				<li id={`activity-${entry.key}`} className="timeline-entry" data-kind="event">
 					{dot()}
 					<div className="timeline-body">
 						{head(
@@ -157,7 +155,7 @@ function QuestionEntry({ question, name }: { question: Question; name: Name }) {
 	const { t, dateTime } = useI18n();
 	const passedOn = question.first_to !== question.to;
 	return (
-		<li className={`timeline-entry question ${question.state}`} data-kind="question">
+		<li id={`activity-${question.id}`} className={`timeline-entry question ${question.state}`} data-kind="question">
 			<span className="timeline-dot" aria-hidden="true">
 				<Avatar name={name(question.asker)} size={22} />
 			</span>
@@ -168,9 +166,7 @@ function QuestionEntry({ question, name }: { question: Question; name: Name }) {
 					<span>
 						<MessageCircleQuestion size={13} aria-hidden="true" /> {t("Asked {name} a question", { name: name(question.first_to) })}
 					</span>
-					<time className="timeline-when" dateTime={question.asked_at}>
-						{dateTime(question.asked_at)}
-					</time>
+					<When at={question.asked_at} />
 				</div>
 				<div className="question-box">
 					<Said text={question.question} by={question.asker} />
@@ -186,9 +182,7 @@ function QuestionEntry({ question, name }: { question: Question; name: Name }) {
 								<Avatar name={name(question.answered_by ?? question.to)} size={18} />
 								<strong>{t("{name} answered", { name: name(question.answered_by ?? question.to) })}</strong>
 								{question.answered_at !== undefined && (
-									<time className="timeline-when" dateTime={question.answered_at}>
-										{dateTime(question.answered_at)}
-									</time>
+									<When at={question.answered_at} />
 								)}
 							</div>
 							<Said text={question.answer ?? ""} by={question.answered_by ?? question.to} />
@@ -261,4 +255,17 @@ function handedTo(event: { kind: string; detail: Record<string, unknown> }, name
 		return ` · ${t("to {name} instead of {meant}, because agents passed it on too often", { name: name(to), meant: name(meant) })}`;
 	}
 	return ` · ${t("to {name}", { name: name(to) })}`;
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** When an entry happened: how long ago, within a week, else its date; the full date and time on hover. */
+function When({ at }: { at: string }) {
+	const { ago, date, dateTime } = useI18n();
+	const time = Date.parse(at);
+	return (
+		<time className="timeline-when" dateTime={at} title={dateTime(at)}>
+			{Date.now() - time < WEEK_MS ? ago(time) : date(at)}
+		</time>
+	);
 }

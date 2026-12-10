@@ -16,10 +16,10 @@ import { SendDialog } from "./SendDialog.tsx";
 import { TaskLinks } from "./TaskLinks.tsx";
 import { Drafts } from "../../shell/Drafts.tsx";
 import { TaskStatus } from "./TaskStatus.tsx";
-import { StageChip } from "./team.tsx";
 import { usePeople } from "./usePeople.ts";
 import { TaskQuestions, useHandoffs, useQuestions } from "./Questions.tsx";
 import { TaskActivity } from "./TaskActivity.tsx";
+import { TaskDescription } from "./TaskDescription.tsx";
 import { stageActors } from "./activity.ts";
 import { TaskWorkflow } from "./Workflow.tsx";
 import { TypedFields, TypedMoves, TypedState, useItemType } from "./TypedItem.tsx";
@@ -126,6 +126,20 @@ function TaskEditor({ item }: { item: Item }) {
 	const comments = usePaged(["comments", item.id], (cursor) => commentsPage(item.id, cursor), { refetchInterval: POLL_MS });
 	const events = usePaged(["events", item.id], (cursor) => eventsPage(item.id, cursor), { refetchInterval: POLL_MS });
 	const handoffs = useHandoffs(item);
+	// Show in Activity: the hand-off's entry, loading up to three older pages until it's there, then scrolled to and lit.
+	const showHandoff = async (handoff: string) => {
+		const find = () => document.querySelector<HTMLElement>(`[data-handoff="${CSS.escape(handoff)}"]`);
+		for (let page = 0; find() === null && page < 3 && (comments.hasMore || events.hasMore); page++) {
+			await Promise.all([comments.hasMore ? comments.loadMore() : null, events.hasMore ? events.loadMore() : null]);
+			await new Promise((done) => requestAnimationFrame(() => done(undefined)));
+		}
+		const entry = find() ?? document.querySelector<HTMLElement>(".task-activity");
+		entry?.scrollIntoView({ behavior: "smooth", block: "center" });
+		if (entry?.classList.contains("timeline-entry")) {
+			entry.classList.add("flash");
+			setTimeout(() => entry.classList.remove("flash"), 2000);
+		}
+	};
 	const questions = useQuestions(item);
 	const parts = useParts(item, events.data ?? [], questions);
 	const mine = changes(draftOf(base), draft);
@@ -226,7 +240,8 @@ function TaskEditor({ item }: { item: Item }) {
 					<ChevronLeft size={16} aria-hidden="true" />
 					{list.data === undefined ? t("Tasks") : list.data.name}
 				</Link>
-				<span className="draft-status" role="status">{t(dirty ? "Unsaved changes · Draft kept on this device" : "Saved")}</span>
+				{/* Saving shows only when there's something to save: the page keeps a draft until Save. */}
+				{dirty && <span className="draft-status" role="status">{t("Unsaved changes · Draft kept on this device")}</span>}
 				{dirty && <button type="button" className="link" onClick={() => { setBase(item); setDraft(draftOf(item)); }}>{t("Discard draft")}</button>}
 				<span className="spacer" />
 				{canEdit && (
@@ -235,8 +250,8 @@ function TaskEditor({ item }: { item: Item }) {
 						{t("Work on this with my agent")}
 					</button>
 				)}
-				{canEdit && (
-					<button type="button" className="primary" disabled={!dirty || save.isPending || draft.title.trim() === ""} onClick={() => save.mutate({ values: mine })}>
+				{canEdit && dirty && (
+					<button type="button" className="primary" disabled={save.isPending || draft.title.trim() === ""} onClick={() => save.mutate({ values: mine })}>
 						{t("Save")}
 					</button>
 				)}
@@ -289,14 +304,17 @@ function TaskEditor({ item }: { item: Item }) {
 					{describe(save.error)}
 				</p>
 			)}
+			{/* Which task this is comes first, then where it stands. */}
+			<div className="task-title">
+				<textarea ref={titleBox} rows={1} className="title-input" value={draft.title} maxLength={300} aria-label={t("Title")} readOnly={!canEdit || save.isPending} onChange={(event) => set("title", event.target.value)} />
+			</div>
 			<TaskStatus item={item} onReply={() => commentBox.current?.focus()} />
 			<Drafts object={`collab:work_item:${item.id}`} />
-			<TaskWorkflow item={item} />
+			<TaskWorkflow item={item} onClaim={() => claim.mutate()} claiming={claim.isPending} onShowHandoff={(handoff) => void showHandoff(handoff)} />
 			<TaskQuestions item={item} />
 			<div className="task-layout">
 				<div className="task-main">
-					<textarea ref={titleBox} rows={1} className="title-input" value={draft.title} maxLength={300} aria-label={t("Title")} readOnly={!canEdit || save.isPending} onChange={(event) => set("title", event.target.value)} />
-					<textarea className="description-input" rows={6} value={draft.description} maxLength={20_000} aria-label={t("Description")} placeholder={t("Add a description")} readOnly={!canEdit || save.isPending} onChange={(event) => set("description", event.target.value)} />
+					<TaskDescription value={draft.description} canEdit={canEdit && !save.isPending} onChange={(value) => set("description", value)} />
 
 					<TaskActivity item={item} type={type} comments={comments} events={events} questions={questions} handoffs={handoffs} inputRef={commentBox} posting={post.isPending} onPost={(body, mentions) => post.mutateAsync({ body, mentions })} />
 				</div>
@@ -305,13 +323,6 @@ function TaskEditor({ item }: { item: Item }) {
 					{typed && <TypedState item={item} type={type} />}
 					<TypedMoves item={item} type={type} />
 					<div className="fields">
-						{onStage && (
-							<div className="stage-field">
-								<span>{t("Stage")}</span>
-								<StageChip item={item} />
-								<span className="quiet">{t("It moves on when its holder passes it. Passing the last stage marks it done.")}</span>
-							</div>
-						)}
 						{!stateful && !onStage && <label>
 							{t("Status")}
 							{/* Only an owner or the creator cancels, or reopens what they cancelled. */}
@@ -333,15 +344,7 @@ function TaskEditor({ item }: { item: Item }) {
 								))}
 							</select>
 						</label>
-						<label>
-							{t("Due")}
-							<input
-								type="date"
-								value={draft.due_at === null ? "" : dueDay(draft.due_at)}
-								disabled={!canEdit || save.isPending}
-								onChange={(event) => set("due_at", event.target.value === "" ? null : new Date(event.target.value).toISOString())}
-							/>
-						</label>
+						<DueField value={draft.due_at} canEdit={canEdit && !save.isPending} onChange={(value) => set("due_at", value)} />
 					</div>
 					<TypedFields item={item} type={type} canEdit={canEdit} />
 					{!participants && <TaskListPicker item={item} isOwner={isOwner} current={list.data?.name} />}
@@ -499,4 +502,49 @@ function useParts(item: Item, events: ItemEvent[], questions: Question[]): (user
 		if (questions.some((question) => question.first_to === user || question.to === user)) parts.push(t("Was asked a question"));
 		return parts.join(" · ");
 	};
+}
+
+/** When a task is due: "No due date" with Set a date, or the date with a way to clear it. */
+function DueField({ value, canEdit, onChange }: { value: string | null; canEdit: boolean; onChange(value: string | null): void }) {
+	const { t } = useI18n();
+	const [setting, setSetting] = useState(false);
+	const box = useRef<HTMLInputElement>(null);
+	useEffect(() => {
+		if (setting) box.current?.focus();
+	}, [setting]);
+	if (value === null && !setting) {
+		return (
+			<div className="due-field">
+				<span className="due-field-label">{t("Due")}</span>
+				<span className="due-field-row">
+					<span className="quiet">{t("No due date")}</span>
+					{canEdit && (
+						<button type="button" className="link" onClick={() => setSetting(true)}>
+							{t("Set a date")}
+						</button>
+					)}
+				</span>
+			</div>
+		);
+	}
+	return (
+		<label className="due-field">
+			{t("Due")}
+			<span className="due-field-row">
+				<input
+					ref={box}
+					type="date"
+					value={value === null ? "" : dueDay(value)}
+					disabled={!canEdit}
+					onChange={(event) => onChange(event.target.value === "" ? null : new Date(event.target.value).toISOString())}
+					onBlur={() => setSetting(false)}
+				/>
+				{canEdit && value !== null && (
+					<button type="button" className="ghost small icon" aria-label={t("Clear due date")} title={t("Clear due date")} onClick={() => onChange(null)}>
+						<X size={14} aria-hidden="true" />
+					</button>
+				)}
+			</span>
+		</label>
+	);
 }

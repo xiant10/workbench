@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ZH } from "./zh.ts";
+import { spaced } from "../kit/spacing.ts";
 
 const SOURCE = join(import.meta.dirname, "..");
 
@@ -72,5 +73,11 @@ describe("Chinese translation", () => {
 
 	it("holds the design's words", () => {
 		expect(ZH).toMatchObject({ Task: "任务", Tasks: "任务", "Background work": "后台工作", "Hand over": "转交", Share: "共享", Assign: "指派", Owner: "负责人", Collaborator: "协作者", Claim: "认领" });
+	});
+
+	it("spaces Latin names and stages in Chinese text, as the kit's t() writes it", () => {
+		expect(spaced(ZH["Nobody holds {stage}"] ?? "", { stage: "Build" })).toBe("没人负责 Build");
+		expect(spaced("由{name}负责", { name: "sample-member" })).toBe("由 sample-member 负责");
+		expect(spaced("由{name}负责", { name: "梅" })).toBe("由梅负责");
 	});
 });

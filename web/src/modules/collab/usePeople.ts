@@ -16,11 +16,17 @@ export function withNames(body: string, nameOf: (id: string) => string | undefin
 	});
 }
 
+/** An actor that is neither a person (usr_) nor an agent account (acc_), such as collab's sweeper, system:sweep. */
+export function isSystem(id: string): boolean {
+	return id !== "" && !id.startsWith("usr_") && !id.startsWith("acc_");
+}
+
 /**
  * What to call a person: their display name, or for someone with none (an account made without one, or not in the
  * directory page read here) a stand-in that differs from person to person, so two of them never look the same.
  */
 export function personName(id: string, displayName: string | undefined, t: ReturnType<typeof useI18n>["t"], former = false): string {
+	if (isSystem(id)) return t("System");
 	if (!displayName) return t("Unnamed member {tag}", { tag: id.replace(/^(usr|acc)_/, "").slice(-4) });
 	// Someone who left, or a retired agent teammate, keeps their name, marked so nobody takes them for a current member.
 	return former ? t("{name} (former)", { name: displayName }) : displayName;
@@ -40,6 +46,8 @@ export function usePeople() {
 	const name = useCallback(
 		(id: string) => {
 			if (id === me.user_id) return displayName(me);
+			// A system actor is never a member, so collab's names route isn't asked for it.
+			if (isSystem(id)) return personName(id, undefined, t);
 			const current = people.data?.find((person) => person.user_id === id);
 			// While the directory loads, a current member isn't asked for by ID.
 			if (current !== undefined || (people.data === undefined && !people.isError) || id === "") return personName(id, current?.display_name, t);

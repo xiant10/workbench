@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, CircleDot, Crown, FastForward, Route, Undo2 } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, CircleDot, Crown, FastForward, Hand, Route, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useI18n } from "../../lib/i18n.tsx";
@@ -12,7 +12,7 @@ import { RunnerWaiting, useNoRunner } from "./runners.tsx";
 import { StageHandoff } from "./team.tsx";
 import { AgentWorkRow, useAgentWork } from "./agentWork.tsx";
 import { mustAgree } from "./WorkflowEditor.tsx";
-import { FlowDiagram, flowOf } from "./WorkflowFlow.tsx";
+import { FlowDiagram, type FlowStage, flowOf } from "./WorkflowFlow.tsx";
 import { usePaged } from "../../lib/paged.tsx";
 import { stageActors, taskHolders } from "./activity.ts";
 import { stageStep } from "./layout.ts";
@@ -117,14 +117,30 @@ function useHolders() {
 }
 
 /** The one line that says where a task is: its stage, how far along, who has it and since when. */
-function StageNow({ stages, stage, who, since, rounds, maxRounds }: { stages: Stage[]; stage: Stage; who: string[]; since?: string; rounds: number; maxRounds: number }) {
+/**
+ * Where the task stands: its stage, who holds it, since when. Only the task's owners hold it: a stage's configured holders
+ * aren't named in their place, so a task nobody holds (its agent retired, say) says so, with Claim for whoever may.
+ */
+function StageNow({ stages, stage, who, since, rounds, maxRounds, onClaim, claiming }: { stages: Stage[]; stage: Stage; who: string[]; since?: string; rounds: number; maxRounds: number; onClaim?: () => void; claiming?: boolean }) {
 	const { t, ago } = useI18n();
 	const { name } = usePeople();
 	const { at, all, branched } = stageStep(stages, stage.id);
 	return (
-		<div className="stage-now">
+		<div className={`stage-now${who.length === 0 ? " vacant" : ""}`}>
 			<span className="stage-now-step">{t("Stage {n} of {all}", { n: at + 1, all })}</span>
 			<strong className="stage-now-name">{stage.name}</strong>
+			{who.length === 0 && (
+				<span className="stage-now-vacant" role="status">
+					<AlertCircle size={14} aria-hidden="true" />
+					{t("Nobody holds {stage}", { stage: stage.name })}
+				</span>
+			)}
+			{who.length === 0 && onClaim !== undefined && (
+				<button type="button" className="primary small" disabled={claiming} onClick={onClaim}>
+					<Hand size={14} aria-hidden="true" />
+					{t("Claim")}
+				</button>
+			)}
 			{who.length > 0 && (
 				<span className="stage-now-who">
 					{who.slice(0, 3).map((id) => (
@@ -149,8 +165,37 @@ function StageNow({ stages, stage, who, since, rounds, maxRounds }: { stages: St
 	);
 }
 
+/**
+ * On a phone, the task's stages top to bottom in place of the diagram (CSS shows one or the other): each stage's number,
+ * name and holder, those passed with a check, the current one filled and tagged Now. On a branching workflow only the
+ * current one is marked, as the diagram does.
+ */
+function StageSteps({ stages, current, branched, hideHolders }: { stages: FlowStage[]; current?: string; branched: boolean; hideHolders: boolean }) {
+	const { t } = useI18n();
+	const { name } = usePeople();
+	const at = stages.findIndex((stage) => stage.id === current);
+	return (
+		<ol className="stage-steps" aria-label={t("Workflow")}>
+			{stages.map((stage, index) => {
+				const state = index === at ? "current" : branched || at < 0 ? "" : index < at ? "passed" : "ahead";
+				const holders = stage.holders.filter((holder) => holder !== "");
+				return (
+					<li key={stage.id} className={`stage-step ${state}`} aria-current={index === at ? "step" : undefined}>
+						<span className="stage-step-index" aria-hidden="true">
+							{state === "passed" ? <Check size={12} /> : index + 1}
+						</span>
+						<span className="stage-step-name">{stage.name}</span>
+						{index === at && <span className="flow-here">{t("Now")}</span>}
+						{!hideHolders && <span className="stage-step-who">{holders.length === 0 ? t("No holder yet") : holders.map(name).join(", ")}</span>}
+					</li>
+				);
+			})}
+		</ol>
+	);
+}
+
 /** Where a task stands on its list's workflow, and its holder's two ways on: pass, or send back with what to fix. */
-export function TaskWorkflow({ item }: { item: Item }) {
+export function TaskWorkflow({ item, onClaim, claiming, onShowHandoff }: { item: Item; onClaim?: () => void; claiming?: boolean; onShowHandoff?: (handoff: string) => void }) {
 	const { t, describe } = useI18n();
 	const { toast } = useFeedback();
 	const { me } = useWorkspace();
@@ -200,23 +245,26 @@ export function TaskWorkflow({ item }: { item: Item }) {
 	const problems = outputProblems(advance.error) ?? {};
 	// A finished task's history says how it went; the bar is for work in progress.
 	if (closed) return null;
+	const flowStages = stage === null ? flowOf(workflow.stages) : taskHolders(flowOf(workflow.stages), stage.id, item.owners, stageActors(events.data ?? []));
 	return (
 		<section className="task-workflow" aria-label={t("Workflow")}>
-			{stage !== null && <StageNow stages={workflow.stages} stage={stage} who={item.owners.length > 0 ? item.owners : stage.holders} since={handoffs.data?.findLast((handoff) => handoff.to_stage === stage.id)?.at} rounds={place.rounds} maxRounds={workflow.rounds} />}
+			{stage !== null && <StageNow stages={workflow.stages} stage={stage} who={item.owners} since={handoffs.data?.findLast((handoff) => handoff.to_stage === stage.id)?.at} rounds={place.rounds} maxRounds={workflow.rounds} onClaim={item.can?.claim === true ? onClaim : undefined} claiming={claiming} />}
 			<FlowDiagram
 				compact
-				stages={stage === null ? flowOf(workflow.stages) : taskHolders(flowOf(workflow.stages), stage.id, item.owners, stageActors(events.data ?? []))}
+				backs="current"
+				stages={flowStages}
 				current={stage?.id ?? undefined}
 				autoStart={workflow.auto_start}
 				noRunner={noRunner}
 				hideHolders={stage === null}
 			/>
+			<StageSteps stages={flowStages} current={stage?.id ?? undefined} branched={stageStep(workflow.stages, stage?.id ?? undefined).branched} hideHolders={stage === null} />
 			{stage !== null && <RunnerWaiting holders={item.owners.length > 0 ? item.owners : stage.holders} stages={[stage.name]} noRunner={noRunner} />}
 			{stage !== null ? (
 				<>
 					{stage.guide !== undefined && stage.guide !== "" && <p className="quiet plain">{stage.guide}</p>}
 					{showWork && <AgentWorkRow work={work} item={item} />}
-					<StageHandoff item={item} />
+					<StageHandoff item={item} onShow={onShowHandoff} />
 				</>
 			) : (
 				<p className="quiet">{t("Not on this work group's workflow.")}</p>

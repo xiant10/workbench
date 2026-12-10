@@ -50,23 +50,13 @@
 .board-empty { font-size: 0.8rem; color: var(--muted); text-align: center; padding: 0.6rem 0; }
 
 /* On a task: what the last stage handed on, and what's happening now. */
-.task-handoff { display: flex; flex-direction: column; gap: 0.45rem; margin-top: 0.6rem; padding: 0.7rem 0.85rem; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); }
-.task-handoff.changes { border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); background: color-mix(in srgb, var(--warn-soft) 55%, var(--surface)); }
-.task-handoff-head { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; font-size: 0.85rem; }
-.task-handoff-head .quiet { font-size: 0.8rem; }
-.task-handoff .handoff-result { margin: 0; padding-left: 0; border-left: 0; display: flex; flex-direction: column; gap: 0.45rem; }
-.task-handoff .handoff-output { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.25rem 1rem; margin: 0; font-size: 0.86rem; }
-.task-handoff .handoff-output > div { display: contents; }
-.task-handoff .handoff-output dt { color: var(--muted); }
-.task-handoff .handoff-output dd { margin: 0; overflow-wrap: anywhere; }
-.task-earlier .handoff-output { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 1rem; margin: 0; font-size: 0.84rem; }
-.task-earlier .handoff-output > div { display: contents; }
-.task-earlier .handoff-output dd { margin: 0; }
+/* The latest hand-off into the stage, one line on the stage card; its note and outputs are in Activity. */
+.task-handoff-line { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; font-size: 0.85rem; padding: 0.4rem 0.6rem; border-radius: 8px; background: var(--sunken); }
+.task-handoff-line.changes { background: color-mix(in srgb, var(--warn-soft) 70%, var(--surface)); }
+.task-handoff-line .quiet { font-size: 0.8rem; }
+.task-handoff-line .link { margin-left: auto; font-size: 0.82rem; }
 .task-now { display: flex; align-items: center; gap: 0.45rem; font-size: 0.88rem; margin: 0.15rem 0 0; }
 .task-now .spin { color: var(--accent); }
-.task-earlier summary { cursor: pointer; font-size: 0.82rem; color: var(--muted); margin-top: 0.4rem; }
-.task-earlier > div { margin-top: 0.4rem; display: flex; flex-direction: column; gap: 0.5rem; }
-.task-earlier h4 { margin: 0; font-size: 0.8rem; color: var(--muted); font-weight: 600; }
 
 /* The People tab: people, then agent teammates, each with what they do on the team. */
 .team-members h3 { margin: 0.4rem 0 0.3rem; font-size: 0.8rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
@@ -86,9 +76,6 @@
 .owners { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; }
 
 /* The task's stage in place of its status. */
-.stage-field { display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; font-size: 0.85rem; }
-.stage-field > span:first-child { font-size: 0.82rem; font-weight: 600; color: var(--muted); }
-.stage-field .quiet { font-size: 0.76rem; line-height: 1.35; }
 
 /* A task's history as a timeline: each event under its actor, a workflow move with what it handed on. */
 .timeline { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; }
@@ -97,9 +84,11 @@
 .timeline-entry:last-child::before { display: none; }
 .timeline-dot { display: inline-flex; }
 .timeline-body { min-width: 0; display: flex; flex-direction: column; gap: 0.4rem; }
-.timeline-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.35rem; font-size: 0.85rem; color: var(--text); }
+/* The time keeps to the line's top right, so a long line wraps under it instead of pushing it down. */
+.timeline-line { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.35rem; padding-right: 7rem; font-size: 0.85rem; color: var(--text); }
 .timeline-what { color: var(--muted); }
-.timeline-when { margin-left: auto; font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+.timeline-when { position: absolute; top: 0.1rem; right: 0; font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+.question-answer .timeline-line { padding-right: 7rem; }
 .timeline .handoff-result, .timeline .move-result { margin: 0; padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--surface); font-size: 0.85rem; }
 .timeline-entry.changes .handoff-result { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn-soft) 50%, var(--surface)); }
 .timeline .handoff-output { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.2rem 1rem; margin: 0.35rem 0 0; }
@@ -167,3 +156,16 @@
 .people .person-part { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .people .person-part .small { font-size: 0.75rem; }
 .timeline .said-markdown .markdown { font-size: inherit; line-height: 1.6; }
+/* A stage nobody holds: said in the banner, with Claim, instead of naming holders who don't have it. */
+.stage-now.vacant { background: var(--warn-soft); border-left-color: var(--warn); }
+.stage-now.vacant .stage-now-step { color: var(--warn); }
+.stage-now-vacant { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.88rem; font-weight: 600; color: var(--warn); }
+/* Show in Activity lights the hand-off's entry for a moment. */
+.timeline-entry.flash { animation: entry-flash 2s ease-out; border-radius: 8px; }
+@keyframes entry-flash { 0%, 30% { background: var(--accent-soft); } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .timeline-entry.flash { animation: none; outline: 2px solid var(--accent); } }
+/* The due date: "No due date" with Set a date, or the date with Clear. */
+.due-field { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.82rem; color: var(--muted); font-weight: 500; }
+.due-field-row { display: flex; align-items: center; gap: 0.4rem; min-height: 2.2rem; }
+.due-field-row > input { flex: 1; min-width: 0; color: var(--text); font-size: 15px; font-weight: 400; }
+.due-field-row .quiet { font-size: 0.9rem; font-weight: 400; }
