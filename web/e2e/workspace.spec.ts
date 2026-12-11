@@ -127,6 +127,26 @@ test.describe("A conversation's Files", () => {
 		expect((await download).suggestedFilename()).toBe("summary.md");
 	});
 
+	test("long names show whole, so files that differ only at the end can be told apart", async ({ page }) => {
+		const names = ["expense_slide.pptx", "expense_slide_with_invoice_breakdown_v2.pptx", "物业公司数字化转型方案与三年实施路线图（董事会汇报终稿）.pptx", `Invoice-${"VDU7JVQ2".repeat(9)}-0001.pdf`];
+		const world: World = { files: [{ path: "outputs", type: "dir", size: 0, modified: at }, ...names.map((n) => ({ path: `outputs/${n}`, type: "file", size: 28_700, modified: at }))], listed: 0, sent: [] };
+		await open(page, "/t/ten_a/c/ti.r0.1", world);
+		await page.getByTestId("workspace-files").click();
+		const panel = page.getByRole("dialog", { name: "Files" });
+		for (const width of [1280, 390]) {
+			await page.setViewportSize({ width, height: 900 });
+			for (const name of names) {
+				const shown = panel.getByText(name, { exact: true });
+				await expect(shown).toBeVisible();
+				expect(await shown.evaluate((e) => e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === "inline")).toBe(true);
+			}
+			expect(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+			const box = await panel.boundingBox();
+			expect(box !== null && box.x >= 0 && box.x + box.width <= width).toBe(true);
+			await page.screenshot({ path: test.info().outputPath(`files-${width}.png`) });
+		}
+	});
+
 	test("a conversation with no workspace shows no Files", async ({ page }) => {
 		const world: World = { listed: 0, sent: [] };
 		await open(page, "/t/ten_a/c/ti.r0.1", world);

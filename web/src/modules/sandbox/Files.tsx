@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Download, FileText, Folder, FolderOpen, Link2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { SessionInfo } from "../../lib/agent.ts";
 import { useI18n } from "../../lib/i18n.tsx";
 import { fileHref, onUploadsChanged, simulated, sizeOf, workspaceFiles, type WorkspaceFile } from "./api.ts";
@@ -81,17 +81,27 @@ function FileRow({ file, sessionId, when }: { file: WorkspaceFile; sessionId: st
 	return (
 		<li style={{ paddingInlineStart: `${0.6 + depth}rem` }}>
 			<Icon size={14} aria-hidden="true" />
-			<span className="sandbox-name" title={file.path}>
-				{name}
+			{/* The name on a line of its own, whole: files an agent makes often differ only at the end. */}
+			<span className="sandbox-about">
+				<span className="sandbox-name">
+					{/* A long name wraps at its joints, and keeps its extension whole. */}
+					{name.split(/(?<=[_\-\s])|(?=\.[^.]+$)/).map((part, index) => (
+						<Fragment key={index}>
+							{index > 0 && <wbr />}
+							{part}
+						</Fragment>
+					))}
+				</span>
+				{file.type === "file" && (
+					<span className="muted sandbox-when">
+						{sizeOf(file.size)} · {when}
+					</span>
+				)}
 			</span>
 			{file.type === "file" && (
-				<>
-					<span className="muted">{sizeOf(file.size)}</span>
-					<span className="muted sandbox-when">{when}</span>
-					<a className="button ghost small" href={fileHref(sessionId, file.path)} download={name} aria-label={t("Download {name}", { name })}>
-						<Download size={13} aria-hidden="true" />
-					</a>
-				</>
+				<a className="button ghost small" href={fileHref(sessionId, file.path)} download={name} aria-label={t("Download {name}", { name })}>
+					<Download size={13} aria-hidden="true" />
+				</a>
 			)}
 		</li>
 	);
