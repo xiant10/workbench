@@ -1,12 +1,12 @@
 import { useMutation } from "@tanstack/react-query";
 import { CalendarDays, FileText, type LucideIcon, Mail, MessageSquare, PartyPopper, Search } from "lucide-react";
 import { signIn } from "../kit/session.ts";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { MicrophoneRefused, useCalls } from "../call/CallProvider.tsx";
-import { Composer } from "../conversation/Composer.tsx";
+import { Composer, type ComposerUploads } from "../conversation/Composer.tsx";
 import { rpc } from "../lib/api.ts";
-import { inHistory, type SessionInfo, sessionTitle, startConversation, titleOf } from "../lib/agent.ts";
+import { filesOf, inHistory, openConversation, sendFirst, type SessionInfo, sessionTitle, startConversation, takesFiles, titleOf } from "../lib/agent.ts";
 import { useI18n } from "../lib/i18n.tsx";
 import { load } from "../lib/storage.ts";
 import { useModules, useResultAction } from "../modules/index.tsx";
@@ -52,11 +52,34 @@ export function Home() {
 	const sessions = useSessions();
 	const [taskFrom, setTaskFrom] = useState<string>();
 	const [suggestion, setSuggestion] = useState<{ text: string; id: number }>();
+	const [attached, setAttached] = useState(0);
+	// A file needs a conversation to go to, so the first one attached opens it, and the message is sent there. One
+	// never sent stays empty, out of the history, and its files go after a day.
+	const uploader = modules.find((m) => m.uploads !== undefined)?.uploads;
+	const opened = useRef<{ agent: string; session: Promise<SessionInfo> }>();
+	const openUploads = async (): Promise<ComposerUploads | undefined> => {
+		if (uploader === undefined) return undefined;
+		if (opened.current?.agent !== agent) opened.current = { agent, session: openConversation(agent, profile) };
+		let session: SessionInfo;
+		try {
+			session = await opened.current.session;
+		} catch (error) {
+			opened.current = undefined;
+			throw error;
+		}
+		if (!takesFiles(session)) return undefined;
+		return { upload: (file, onProgress, signal) => uploader.upload(session, file, onProgress, signal), remove: (id) => uploader.remove(session, id) };
+	};
 	const start = useMutation({
-		mutationFn: ({ input, text, images }: { input: Parameters<typeof startConversation>[2]; text: string; images: number }) =>
+		mutationFn: async ({ input, text, images }: { input: Parameters<typeof startConversation>[2]; text: string; images: number }) => {
+			const file = filesOf(input)[0];
 			// Pictures with no text are titled "Picture": an agent leaves those untitled, having no language to name them in.
-			startConversation(agent, profile, input, text.trim() === "" ? (images > 0 ? t("Picture") : t("New conversation")) : titleOf(text), {}, text),
+			const title = text.trim() !== "" ? titleOf(text) : file !== undefined ? titleOf(file.name) : images > 0 ? t("Picture") : t("New conversation");
+			if (file !== undefined && opened.current?.agent === agent) return sendFirst(agent, (await opened.current.session).sessionId, input, title, text);
+			return startConversation(agent, profile, input, title, {}, text);
+		},
 		onSuccess: (sessionId) => {
+			opened.current = undefined;
 			refresh();
 			navigate(path(`c/${sessionId}`));
 		},
@@ -86,7 +109,7 @@ export function Home() {
 
 			<Composer
 				toolbar={<label className="with-label home-agent">{t("Agent")}
-				<select value={agent} disabled={start.isPending || talk.isPending} onChange={(event) => setAgent(event.target.value)}>
+				<select value={agent} disabled={start.isPending || talk.isPending || attached > 0} title={attached > 0 ? t("Remove the attached files to choose another agent") : undefined} onChange={(event) => setAgent(event.target.value)}>
 					{agents.map((option) => <option key={option.name} value={option.name}>{option.title ?? option.name}</option>)}
 				</select>
 			</label>}
@@ -95,6 +118,7 @@ export function Home() {
 				mode={signedOut ? "signed-out" : "idle"}
 				placeholder={t("Ask the assistant")}
 				autoFocus
+				{...(uploader === undefined ? {} : { openUploads, onFiles: setAttached })}
 				onSend={async (input, text, images) => { await start.mutateAsync({ input, text, images }); }}
 				{...(config.voice ? { onVoice: () => talk.mutate(), voiceLabel: t("Start a voice conversation"), voiceStarting: talk.isPending } : {})}
 				onSignIn={() => signIn(undefined, "ended")}

@@ -44,7 +44,7 @@ export type TurnUsage = { totalTokens?: number };
 
 export type TranscriptMessage =
 	/** `usage` is what the turn this message started spent. */
-	| { id: number; role: "user"; text: string; images?: number; imageIds?: string[]; turnId?: string; requestId?: string; at?: number; usage?: TurnUsage }
+	| { id: number; role: "user"; text: string; images?: number; imageIds?: string[]; files?: SentFile[]; turnId?: string; requestId?: string; at?: number; usage?: TurnUsage }
 	| { id: number; role: "assistant"; text: string; stopReason: string; error?: string; source?: string; at?: number; model?: string }
 	| { id: number; role: "tool"; callId: string; name: string; isError: boolean }
 	/** What a background task told its parent. Sent as a user message so the model reads it, but nobody said it. */
@@ -64,6 +64,11 @@ export type SkillEntry = {
 /** Whether a session can do something. Unknown counts as yes, so the page doesn't lose controls before a session loads. */
 export function supports(session: Pick<SessionInfo, "capabilities"> | undefined, capability: string): boolean {
 	return session?.capabilities === undefined || session.capabilities.includes(capability);
+}
+
+/** Whether a session takes any file: only one that says so, unlike `supports`, since older agents take none. */
+export function takesFiles(session: Pick<SessionInfo, "capabilities"> | undefined): boolean {
+	return session?.capabilities?.includes("files") === true;
 }
 
 export type AgentEntry = { name: string; title?: string };
@@ -94,7 +99,19 @@ export type SessionDetails = SessionInfo & {
 	tasks: (BackgroundTask & { startedAt: number; activeAt: number })[];
 };
 
-export type PromptInput = string | ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
+/** A file a message names: already in the conversation's workspace, at `path` (contracts/agent, `files`). */
+export type FilePart = { type: "file"; uploadId: string; name: string; path: string; mimeType: string; size: number; text?: string; excerpt?: boolean };
+/** What a transcript says of a message's file: never its text. */
+export type SentFile = { name: string; path: string; mimeType: string; size: number };
+export type PromptInput = string | ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string } | FilePart)[];
+
+/** The files a prompt's parts name, as a transcript lists them. */
+export function filesOf(input: unknown): SentFile[] {
+	if (!Array.isArray(input)) return [];
+	return input.flatMap((part: Partial<FilePart>) =>
+		part.type === "file" && typeof part.name === "string" && typeof part.path === "string" ? [{ name: part.name, path: part.path, mimeType: part.mimeType ?? "", size: part.size ?? 0 }] : [],
+	);
+}
 
 export type Admission = { turnId: string; submissionId?: number; placement?: "queued" | "placed" | "answered" };
 
@@ -116,6 +133,17 @@ export async function createConversation(agent: string, profile: string, title: 
 	return sessionId;
 }
 
+/** A conversation made before its first message, so files have a workspace to go to. The message names it. */
+export function openConversation(agent: string, profile: string): Promise<SessionInfo> {
+	return rpc<SessionInfo>(agent, "session.create", { profile, metadata: {} });
+}
+
+/** Titles a conversation from `openConversation` and sends its first message. */
+export async function sendFirst(agent: string, sessionId: string, input: PromptInput, title: string, text: string): Promise<string> {
+	await rpc(agent, "session.update", { title }, sessionId);
+	return promptFirst(agent, sessionId, input, text);
+}
+
 export async function startConversation(
 	agent: string,
 	profile: string,
@@ -124,7 +152,10 @@ export async function startConversation(
 	metadata: Record<string, unknown> = {},
 	text?: string,
 ): Promise<string> {
-	const sessionId = await createConversation(agent, profile, title, metadata);
+	return promptFirst(agent, await createConversation(agent, profile, title, metadata), input, text);
+}
+
+async function promptFirst(agent: string, sessionId: string, input: PromptInput, text?: string): Promise<string> {
 	const turnId = newTurnId();
 	const requestId = crypto.randomUUID();
 	// The conversation's stream opens only after this, so the agent is told someone will be watching

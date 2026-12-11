@@ -1,4 +1,4 @@
-import type { BackgroundTask, TranscriptMessage, TurnUsage } from "../lib/agent.ts";
+import { type BackgroundTask, filesOf, type SentFile, type TranscriptMessage, type TurnUsage } from "../lib/agent.ts";
 import type { AgentEvent, StreamStatus } from "./stream.ts";
 
 /**
@@ -6,7 +6,7 @@ import type { AgentEvent, StreamStatus } from "./stream.ts";
  * message was written, in Unix milliseconds, as the agent or the arriving event says; older transcripts may have none.
  */
 export type Line =
-	| { key: string; id?: number; seq?: number; role: "user"; text: string; images?: number; imageIds?: string[]; turnId?: string; requestId?: string; at?: number; usage?: TurnUsage }
+	| { key: string; id?: number; seq?: number; role: "user"; text: string; images?: number; imageIds?: string[]; files?: SentFile[]; turnId?: string; requestId?: string; at?: number; usage?: TurnUsage }
 	| { key: string; id?: number; seq?: number; role: "assistant"; text: string; error?: string; source?: string; aborted?: boolean; at?: number; model?: string }
 	| { key: string; id?: number; seq?: number; role: "tool"; callId: string; name: string; state: "running" | "done" | "failed" }
 	| { key: string; id?: number; seq?: number; role: "task"; name: string; text: string }
@@ -279,7 +279,8 @@ function applyEvent(state: ConversationState, event: AgentEvent, at: number): Co
 }
 
 function placedLine(item: Pending, seq: number): Line {
-	return { key: `r${item.requestId}`, seq, role: "user", text: item.text, ...(item.images === 0 ? {} : { images: item.images }), turnId: item.turnId, requestId: item.requestId };
+	const files = filesOf(item.input);
+	return { key: `r${item.requestId}`, seq, role: "user", text: item.text, ...(item.images === 0 ? {} : { images: item.images }), ...(files.length === 0 ? {} : { files }), turnId: item.turnId, requestId: item.requestId };
 }
 
 export function reducer(state: ConversationState, action: Action): ConversationState {

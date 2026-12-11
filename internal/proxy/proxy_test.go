@@ -451,3 +451,40 @@ func TestModuleKeepsADownloadsHeaders(t *testing.T) {
 		t.Errorf("headers: %v", w.Header())
 	}
 }
+
+// A chat upload goes to t10-sandbox whole, up to its 5 MB limit, with the
+// person's own token, and t10-sandbox's refusal reaches the browser as it was.
+func TestModulePassesAnUploadAndItsRefusal(t *testing.T) {
+	var got struct {
+		method, uri, auth, kind string
+		size                    int
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got.method, got.uri, got.auth, got.kind, got.size = r.Method, r.URL.RequestURI(), r.Header.Get("Authorization"), r.Header.Get("Content-Type"), len(body)
+		if r.URL.Query().Get("name") == "full.bin" {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			_, _ = io.WriteString(w, `{"error":"too_large","message":"your uploads have reached 50 MB; deleting old conversations frees space"}`)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer upstream.Close()
+	p := New(nil, module(t, "sandbox", upstream.URL), nil)
+	body := strings.Repeat("x", 5<<20)
+	req := httptest.NewRequest(http.MethodPut, "/api/modules/sandbox/me/workspaces/ti.r0.1/uploads?name=sales.xlsx", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	req.Header.Set("Cookie", "wb_session=private")
+	rec := httptest.NewRecorder()
+	p.Module(rec, req, "sandbox", "me/workspaces/ti.r0.1/uploads", "alice-token")
+	if rec.Code != http.StatusCreated || got.method != http.MethodPut || got.uri != "/v1/me/workspaces/ti.r0.1/uploads?name=sales.xlsx" ||
+		got.auth != "Bearer alice-token" || got.size != len(body) || !strings.HasPrefix(got.kind, "application/vnd.openxml") {
+		t.Fatalf("%d %+v", rec.Code, got)
+	}
+	rec = httptest.NewRecorder()
+	p.Module(rec, httptest.NewRequest(http.MethodPut, "/api/modules/sandbox/me/workspaces/ti.r0.1/uploads?name=full.bin", strings.NewReader("x")), "sandbox", "me/workspaces/ti.r0.1/uploads", "alice-token")
+	if rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(rec.Body.String(), "50 MB") {
+		t.Fatalf("refusal: %d %s", rec.Code, rec.Body.String())
+	}
+}

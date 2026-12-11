@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { CallBar } from "../call/CallBar.tsx";
 import { live, useCallOn } from "../call/CallProvider.tsx";
-import { type PromptInput, type SessionInfo, sessionTitle, supports, titleOf } from "../lib/agent.ts";
+import { type PromptInput, type SessionInfo, sessionTitle, supports, takesFiles, titleOf } from "../lib/agent.ts";
 import { rpc } from "../lib/api.ts";
 import { RESULTS_BREAKPOINT, useMedia } from "../lib/layout.ts";
 import { useI18n } from "../lib/i18n.tsx";
@@ -16,7 +16,7 @@ import { type Output, outputsOf } from "../results/outputs.ts";
 import { ResultsPanel, type ResultsTab } from "../results/ResultsPanel.tsx";
 import { useRefreshSessions, useSessions, useWorkspace } from "../shell/workspace.ts";
 import { startDictation, type DictationEvents } from "../lib/dictation.ts";
-import { Composer } from "./Composer.tsx";
+import { Composer, type ComposerUploads } from "./Composer.tsx";
 import { composerMode } from "./reducer.ts";
 import { Transcript } from "./Transcript.tsx";
 import { useConversation } from "./useConversation.ts";
@@ -92,13 +92,23 @@ function Conversation({ sessionId }: { sessionId: string }) {
 	const stalled = state.pending.find((item) => item.state === "sending");
 	const title = sessionTitle(session) ?? t("New conversation");
 	const navigate = useNavigate();
+	// Where attached files go: the module holding conversations' workspaces, on a session that reports `files`.
+	const uploader = modules.find((m) => m.uploads !== undefined)?.uploads;
+	const composerUploads = useMemo<ComposerUploads | undefined>(
+		() =>
+			uploader === undefined || session === undefined || !takesFiles(session)
+				? undefined
+				: { upload: (file, onProgress, signal) => uploader.upload(session, file, onProgress, signal), remove: (id) => uploader.remove(session, id) },
+		[uploader, session],
+	);
+	const fileHref = useMemo(() => (uploader?.href === undefined || session === undefined ? undefined : (path: string) => uploader.href?.(session, path)), [uploader, session]);
 	const { confirm, toast } = useFeedback();
 	// An untitled conversation, as another client may leave one, is named from the person's first message once it's read.
 	const named = useRef(false);
 	const firstAsked = state.earlier === undefined ? state.lines.find((line) => line.role === "user") : undefined;
 	useEffect(() => {
 		if (named.current || session === undefined || archived || sessionTitle(session) !== undefined || firstAsked === undefined || firstAsked.role !== "user") return;
-		const text = firstAsked.text.trim() === "" ? (firstAsked.images ?? 0) > 0 ? t("Picture") : "" : titleOf(firstAsked.text);
+		const text = firstAsked.text.trim() === "" ? (firstAsked.files?.length ?? 0) > 0 ? titleOf(firstAsked.files?.[0]?.name ?? "") : (firstAsked.images ?? 0) > 0 ? t("Picture") : "" : titleOf(firstAsked.text);
 		if (text === "") return;
 		named.current = true;
 		void rpc(agent, "session.update", { title: text }, sessionId).then(refresh, () => undefined);
@@ -183,6 +193,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
 					onRetry={(pending) => void retry(pending)}
 					onDiscard={discard}
 					onLoadEarlier={() => void loadEarlier()}
+					{...(fileHref === undefined ? {} : { fileHref })}
 				/>
 				{nothingYet && (
 					<div className="conversation-empty" role="status">
@@ -213,6 +224,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
 						inCall={inCall}
 						canAddToRun={supports(session, "steer")}
 						images={supports(session, "images")}
+						{...(composerUploads === undefined ? {} : { uploads: composerUploads })}
 						placeholder={!state.busy ? t("Ask the assistant") : supports(session, "steer") ? t("Add to this run…") : t("Wait for this run to finish")}
 						autoFocus
 						onSend={(input, text, images) => void send(input, text, images, state.busy).then(refresh)}

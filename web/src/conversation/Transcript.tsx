@@ -1,5 +1,6 @@
 import { ArrowDown, Bot, Check, ChevronRight, CirclePlay, FileText, type LucideIcon, Pencil, RotateCcw, Share2, Sparkles, ThumbsDown, ThumbsUp, Trash2, Volume2 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { filesOf } from "../lib/agent.ts";
 import { useI18n } from "../lib/i18n.tsx";
 import { CopyButton, Logo } from "../lib/ui.tsx";
 import { type Output, outputsOf } from "../results/outputs.ts";
@@ -8,6 +9,7 @@ import { useWorkspace } from "../shell/workspace.ts";
 import { MessageImages } from "./Images.tsx";
 import { Markdown } from "./Markdown.tsx";
 import { imageURLs } from "./sentImages.ts";
+import { MessageFiles } from "./MessageFiles.tsx";
 import type { ConversationState, Line, Pending } from "./reducer.ts";
 
 type Props = {
@@ -27,6 +29,8 @@ type Props = {
 	spoken?: string;
 	/** In a call, the caller's words so far, while they are still speaking. */
 	interim?: string;
+	/** Where a sent file downloads from, when the conversation's files can be read. */
+	fileHref?(path: string): string | undefined;
 };
 
 const TOOL_MAP_ZH: Record<string, { running: string; done: string }> = {
@@ -497,6 +501,7 @@ function TempFooter({ status }: { status: string }) {
 }
 
 function LineView({
+	fileHref,
 	agent,
 	sessionId,
 	line,
@@ -513,7 +518,7 @@ function LineView({
 	footer?: boolean;
 	tokenCost?: string;
 	onRegenerate?(): void;
-} & Pick<Props, "agent" | "sessionId" | "onOpenOutput" | "resultAction">) {
+} & Pick<Props, "agent" | "sessionId" | "onOpenOutput" | "resultAction" | "fileHref">) {
 	const { t } = useI18n();
 	switch (line.role) {
 		case "user":
@@ -522,6 +527,7 @@ function LineView({
 					<div className="bubble">
 						{line.text}
 						<MessageImages agent={agent} sessionId={sessionId} {...(line.requestId === undefined ? {} : { requestId: line.requestId })} {...(line.imageIds === undefined ? {} : { imageIds: line.imageIds })} {...(line.images === undefined ? {} : { count: line.images })} />
+						<MessageFiles {...(line.files === undefined ? {} : { files: line.files })} {...(fileHref === undefined ? {} : { href: fileHref })} />
 					</div>
 				</div>
 			);
@@ -591,7 +597,7 @@ function LineView({
 	}
 }
 
-export function Transcript({ agent, sessionId = "", state, agentName = "Pi Assistant", onOpenOutput, resultAction, onRegenerate, onRetry, onDiscard, onLoadEarlier, spoken = "", interim = "" }: Props) {
+export function Transcript({ agent, sessionId = "", state, agentName = "Pi Assistant", onOpenOutput, resultAction, onRegenerate, onRetry, onDiscard, onLoadEarlier, spoken = "", interim = "", fileHref }: Props) {
 	const { t, language } = useI18n();
 	const { isAdmin } = useWorkspace();
 	const scroller = useRef<HTMLDivElement>(null);
@@ -761,6 +767,7 @@ export function Transcript({ agent, sessionId = "", state, agentName = "Pi Assis
 									onOpenOutput={onOpenOutput}
 									onRegenerate={onRegenerate}
 									resultAction={resultAction}
+									{...(fileHref === undefined ? {} : { fileHref })}
 								/>
 							</Fragment>
 						);
@@ -770,6 +777,7 @@ export function Transcript({ agent, sessionId = "", state, agentName = "Pi Assis
 							<div className="bubble">
 								{item.text}
 								<MessageImages local={imageURLs(item.input)} />
+								<MessageFiles files={filesOf(item.input)} />
 							</div>
 							{item.state === "queued" && <p className="queued-note">{t("Queued")}</p>}
 						</div>

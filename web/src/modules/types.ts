@@ -73,6 +73,19 @@ export type RecordPanelProps = {
 	owner: boolean;
 };
 
+/** An upload's answer: where the file is in the conversation's workspace, and the start of a document's text. */
+export type Uploaded = { id: string; name: string; path: string; size: number; mimeType: string; staged: boolean; excerpt?: string };
+
+/** Puts a person's files into their own conversation's workspace. */
+export type Uploads = {
+	/** Sends one file, reporting progress from 0 to 1. A refusal throws an `ApiError`, such as `413` naming a limit. */
+	upload(session: SessionInfo, file: File, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<Uploaded>;
+	/** Deletes an upload not sent after all. */
+	remove(session: SessionInfo, id: string): Promise<void>;
+	/** Where a sent file downloads from, when the conversation's files can be read. */
+	href?(session: SessionInfo, path: string): string | undefined;
+};
+
 /** A draft or a Done-for-you entry of this module, for a line the module adds to its card, such as where it goes. */
 export type DraftNoteProps = { action: string; params?: Record<string, unknown>; object?: string; done: boolean };
 
@@ -140,6 +153,11 @@ export type WorkbenchModule = {
 	 * `finishedTools` counts the tool calls finished in the conversation so far, so a tool can read again after one.
 	 */
 	SessionTools?: ComponentType<{ session: SessionInfo; agent: string; finishedTools?: number }>;
+	/**
+	 * Where the files a person attaches in a conversation go, on a session that reports `files` (contracts/agent): the
+	 * module holding conversations' workspaces. The shell uses the first module that has one.
+	 */
+	uploads?: Uploads;
 	/**
 	 * The page for a conversation whose replica is gone (`detached`, the workspace's `contracts/sessions/`), from a
 	 * module that keeps such conversations. The shell uses the first module that has one.

@@ -3,13 +3,13 @@ import { Download, FileText, Folder, FolderOpen, Link2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { SessionInfo } from "../../lib/agent.ts";
 import { useI18n } from "../../lib/i18n.tsx";
-import { fileHref, simulated, sizeOf, workspaceFiles, type WorkspaceFile } from "./api.ts";
+import { fileHref, onUploadsChanged, simulated, sizeOf, workspaceFiles, type WorkspaceFile } from "./api.ts";
 import "./sandbox.css";
 
 /**
- * A conversation's 文件 (Files): its workspace's files, for its owner, once the agent has used the workspace. It reads
- * again whenever a tool call in the conversation finishes, so a file the agent writes appears without a reload. A test
- * chat's throwaway workspace is never shown.
+ * A conversation's 文件 (Files): its workspace's files, for its owner, once it has a workspace. It reads again whenever
+ * a tool call in the conversation finishes or a file is uploaded, so a new file appears without a reload; an upload
+ * waiting for the sandbox's next start shows as one. A test chat's throwaway workspace is never shown.
  */
 export function SessionFiles({ session, finishedTools = 0 }: { session: SessionInfo; agent: string; finishedTools?: number }) {
 	const { t, dateTime } = useI18n();
@@ -17,8 +17,11 @@ export function SessionFiles({ session, finishedTools = 0 }: { session: SessionI
 	const panel = useRef<HTMLDivElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
 	const hidden = simulated(session.metadata);
+	// An upload changes the files too.
+	const [uploads, setUploads] = useState(0);
+	useEffect(() => onUploadsChanged((id) => id === session.sessionId && setUploads((n) => n + 1)), [session.sessionId]);
 	const files = useQuery({
-		queryKey: ["sandbox", "files", session.sessionId, finishedTools],
+		queryKey: ["sandbox", "files", session.sessionId, finishedTools, uploads],
 		queryFn: () => workspaceFiles(session.sessionId),
 		enabled: !hidden,
 		retry: false,

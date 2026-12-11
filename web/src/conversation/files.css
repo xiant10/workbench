@@ -1,0 +1,9 @@
+/* Files attached in the composer, and the chips a sent message shows for them. */
+.file-attachments { display: flex; gap: 0.4rem; margin: 0 0 0.5rem; padding: 0; list-style: none; flex-wrap: wrap; }
+.file-attachments li { display: flex; align-items: center; gap: 0.4rem; max-width: 18rem; padding: 0.25rem 0.3rem 0.25rem 0.5rem; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font-size: 0.85rem; }
+.file-attachments li.uploading { opacity: 0.75; }
+.file-attachments img { width: 28px; height: 28px; object-fit: cover; border-radius: 6px; }
+.file-attachments .file-name, .message-files .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.message-files { display: flex; gap: 0.35rem; margin: 0.4rem 0 0; padding: 0; list-style: none; flex-wrap: wrap; }
+.message-files li > * { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 16rem; padding: 0.2rem 0.5rem; border: 1px solid var(--line); border-radius: 8px; font-size: 0.82rem; color: inherit; text-decoration: none; }
+.message-files a:hover { border-color: var(--text); }
