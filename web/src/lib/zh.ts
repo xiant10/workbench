@@ -263,6 +263,7 @@ export const ZH: Record<string, string> = {
 	"Attach a file": "附加文件",
 	"Remove the attached files to choose another agent": "移除已附加的文件后才能更换助手",
 	"Attached files": "已附加的文件",
+	"This agent doesn't take files.": "这个助手不接收文件。",
 	"Uploading {percent}%": "上传中 {percent}%",
 	"A message can carry at most 10 files. {name} wasn't added.": "一条消息最多带 10 个文件，{name} 未添加。",
 	"Your uploads have reached 50 MB. Deleting old conversations frees space.": "您上传的文件已达 50 MB。删除旧对话可以腾出空间。",

@@ -11,6 +11,10 @@ type World = {
 	ceiling?: "off" | "allowlist" | "public";
 	published?: Record<string, unknown>;
 	sent: { method: string; path: string; body?: unknown }[];
+	capabilities?: string[];
+	/** Uploads t10-sandbox took, by query, and agent calls with their parameters. */
+	uploads?: string[];
+	calls?: { method: string; params: Record<string, unknown> }[];
 };
 
 const at = new Date(Date.now() - 60_000).toISOString();
@@ -39,6 +43,10 @@ async function open(page: Page, path: string, world: World) {
 		const { pathname } = new URL(request.url());
 		const method = request.method();
 		const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+		if (pathname === "/api/modules/sandbox/me/workspaces/ti.r0.1/uploads") {
+			world.uploads?.push(new URL(request.url()).search);
+			return json({ id: "upl_1", name: "sample.csv", path: "uploads/sample.csv", size: 8, mimeType: "text/csv", staged: true }, 201);
+		}
 		const body = request.postData() ? (request.postDataJSON() as Record<string, unknown>) : undefined;
 		if (pathname === "/api/me") return json({ user_id: "usr_alice", display_name: "Alice", sign_in_name: "alice", active_tenant: "ten_a", tenants: [{ id: "ten_a", name: "Acme", role: "admin" }] });
 		if (pathname === "/api/config") {
@@ -78,11 +86,12 @@ async function open(page: Page, path: string, world: World) {
 		if (pathname.startsWith("/api/modules/") || pathname.startsWith("/api/org/")) return json({ items: [], people: [], units: [], agents: [], tools: [], skills: [], versions: [], teammates: [], connectors: [] });
 		if (method === "GET") return route.fulfill({ status: 200, contentType: "text/event-stream", body: `data: ${JSON.stringify({ params: { type: "snapshot", busy: false, inbox: [], tasks: [] } })}\n\n` });
 		const agentMethod = request.headers()["agent-method"] ?? "";
-		const session = { sessionId: "ti.r0.1", profile: "chat", createdAt: Date.now(), lastActiveAt: Date.now(), busy: false, capabilities: ["steer"], metadata: world.metadata ?? { title: "Numbers" } };
+		const session = { sessionId: "ti.r0.1", profile: "chat", createdAt: Date.now(), lastActiveAt: Date.now(), busy: false, capabilities: world.capabilities ?? ["steer"], metadata: world.metadata ?? { title: "Numbers" } };
+		world.calls?.push({ method: agentMethod, params: (body?.params ?? {}) as Record<string, unknown> });
 		const result =
 			agentMethod === "agents.list" ? { agents: [{ name: "ti", title: "Ti Assistant" }] }
 			: agentMethod === "session.list" ? { sessions: [session] }
-			: agentMethod === "session.get" ? session
+			: agentMethod === "session.get" || agentMethod === "session.create" ? session
 			: agentMethod === "session.messages" ? { messages: [] }
 			: {};
 		return json({ jsonrpc: "2.0", id: 1, result });
@@ -162,5 +171,45 @@ test.describe("Workspace internet", () => {
 		await open(page, "/t/ten_a/agents/ti", world);
 		await expect(page.getByTestId("agent-tab-instructions")).toBeVisible();
 		await expect(page.getByTestId("agent-tab-network")).toHaveCount(0);
+	});
+});
+
+test.describe("A draft's test chat", () => {
+	const csv = { name: "sample.csv", mimeType: "text/csv", buffer: Buffer.from("a,b\n1,2\n") };
+	const openTest = async (page: Page, world: World) => {
+		await open(page, "/t/ten_a/agents/ti", world);
+		await page.getByRole("button", { name: /^Test/ }).first().click();
+		await expect(page.getByTestId("skill-test")).toBeVisible();
+	};
+
+	test("takes a file into its throwaway workspace, and the message names it", async ({ page }) => {
+		const world: World = { listed: 0, sent: [], capabilities: ["steer", "files"], metadata: { title: "Test", configDraft: true, simulate: true }, uploads: [], calls: [] };
+		await openTest(page, world);
+		await page.getByTestId("skill-test-file").setInputFiles([csv]);
+		await expect(page.getByRole("button", { name: "Remove sample.csv" })).toBeVisible();
+		await expect(page.getByTestId("skill-test-send")).toBeEnabled();
+		expect(world.uploads).toEqual(["?name=sample.csv&simulated=true"]);
+		await page.getByTestId("skill-test-input").fill("sum it");
+		await page.getByTestId("skill-test-send").click();
+		await expect.poll(() => world.calls?.filter((c) => c.method === "session.prompt").length).toBe(1);
+		// One conversation for the file and the message, on the admin's draft.
+		const created = world.calls?.filter((c) => c.method === "session.create") ?? [];
+		expect(created).toHaveLength(1);
+		expect(created[0]?.params.metadata).toMatchObject({ configDraft: true });
+		expect(world.calls?.find((c) => c.method === "session.prompt")?.params.input).toEqual([
+			{ type: "text", text: "sum it" },
+			{ type: "file", uploadId: "upl_1", name: "sample.csv", path: "uploads/sample.csv", mimeType: "text/csv", size: 8, text: "a,b\n1,2\n" },
+		]);
+	});
+
+	test("says so when the agent doesn't take files, and still sends text", async ({ page }) => {
+		const world: World = { listed: 0, sent: [], uploads: [], calls: [] };
+		await openTest(page, world);
+		await page.getByTestId("skill-test-file").setInputFiles([csv]);
+		await expect(page.getByText("This agent doesn't take files.")).toBeVisible();
+		expect(world.uploads).toEqual([]);
+		await page.getByTestId("skill-test-input").fill("hi");
+		await page.getByTestId("skill-test-send").click();
+		await expect.poll(() => world.calls?.find((c) => c.method === "session.prompt")?.params.input).toBe("hi");
 	});
 });

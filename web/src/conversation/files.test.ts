@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { filesOf } from "../lib/agent.ts";
-import { fileParts, readsAsText } from "./Composer.tsx";
+import { fileParts, readsAsText } from "./attachments.tsx";
 import { sizeOf } from "./files.ts";
 
 // What a message's file parts carry (chat-files, "Workbench gives the model what it can read").

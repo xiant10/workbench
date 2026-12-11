@@ -1,10 +1,13 @@
-import { FlaskConical, Loader2, RotateCcw, Send, ShieldCheck, TriangleAlert, Wrench, X } from "lucide-react";
+import { FlaskConical, Loader2, Paperclip, RotateCcw, Send, ShieldCheck, TriangleAlert, Wrench, X } from "lucide-react";
 import { Component, type ReactNode, useEffect, useRef, useState } from "react";
+import { AttachedFiles, type ComposerUploads, promptOf, useAttachments } from "../conversation/attachments.tsx";
 import { Markdown } from "../conversation/Markdown.tsx";
-import type { TranscriptMessage } from "../lib/agent.ts";
+import { MessageFiles } from "../conversation/MessageFiles.tsx";
+import { filesOf, type SessionInfo, takesFiles, type TranscriptMessage } from "../lib/agent.ts";
 import { newTurnId, rpc } from "../lib/api.ts";
 import { useI18n } from "../lib/i18n.tsx";
 import { isSimulated } from "../modules/agents/reach.ts";
+import { useModules } from "../modules/index.tsx";
 
 const POLL_MS = 1_000;
 /** Longest a test turn is waited for before the panel says it's still going. */
@@ -17,6 +20,9 @@ const WAIT_MS = 180_000;
  *
  * With `start`, the panel doesn't chat: each message starts a run somewhere else, such as a teammate's test run on its
  * own account, and the panel only reads it, as that run's observer.
+ *
+ * Files can be attached as in a conversation, where the agent takes them: they go to the test's throwaway workspace.
+ * Not with `start`, whose conversation belongs to someone else's run.
  *
  * A harness that simulates draft conversations says so in the session's `metadata.simulate`, and the panel shows
  * whether a test changes and sends things for real.
@@ -48,6 +54,39 @@ export function TestPanel({
 	const [running, setRunning] = useState(false);
 	const [error, setError] = useState<string>();
 	const opened = useRef<string>();
+	const picker = useRef<HTMLInputElement>(null);
+	const uploader = useModules().find((m) => m.uploads !== undefined)?.uploads;
+	const canAttach = uploader !== undefined && start === undefined;
+	const files = useAttachments(setError);
+	/** The test conversation, made by the first file or message, after unsaved edits are saved. */
+	const session = useRef<Promise<SessionInfo>>();
+	const openSession = () => {
+		session.current ??= prepare()
+			.then(() => rpc<SessionInfo>(agent, "session.create", { metadata: { title: t("Test: {name}", { name }), ...(draft ?? { skillDraft: name }) } }))
+			.then((made) => {
+				opened.current = made.sessionId;
+				setSessionId(made.sessionId);
+				return made;
+			})
+			.catch((failure: unknown) => {
+				session.current = undefined;
+				throw failure;
+			});
+		return session.current;
+	};
+	const attach = async (chosen: File[]) => {
+		if (uploader === undefined || !canAttach || running || chosen.length === 0) return;
+		setError(undefined);
+		try {
+			const made = await openSession();
+			if (!takesFiles(made)) return setError(t("This agent doesn't take files."));
+			const to: ComposerUploads = { upload: (file, onProgress, signal) => uploader.upload(made, file, onProgress, signal), remove: (id) => uploader.remove(made, id) };
+			await files.add(chosen, to, { images: made.capabilities?.includes("images") === true });
+		} catch (failure) {
+			setError(failure instanceof Error ? describe(failure) : String(failure));
+		}
+	};
+	const canSend = !running && !files.uploading && (input.trim() !== "" || files.attachments.length > 0) && (start === undefined || sessionId === undefined);
 	const end = useRef<HTMLDivElement>(null);
 
 	// The conversations a panel opened are closed when it goes, so they don't pile up.
@@ -82,7 +121,7 @@ export function TestPanel({
 
 	const send = async () => {
 		const text = input.trim();
-		if (text === "" || running) return;
+		if (!canSend) return;
 		setRunning(true);
 		setError(undefined);
 		try {
@@ -97,15 +136,13 @@ export function TestPanel({
 				setInput("");
 				setMessages([{ id: Number.MAX_SAFE_INTEGER, role: "user", text }]);
 			} else {
-				if (id === undefined) {
-					({ sessionId: id } = await rpc<{ sessionId: string }>(agent, "session.create", { metadata: { title: t("Test: {name}", { name }), ...(draft ?? { skillDraft: name }) } }));
-					opened.current = id;
-					setSessionId(id);
-				}
+				id = (await openSession()).sessionId;
+				const { input: prompt } = promptOf(text, [], files.attachments);
 				setInput("");
 				const turnId = newTurnId();
-				setMessages((current) => [...current, { id: Number.MAX_SAFE_INTEGER, role: "user", text }]);
-				await rpc(agent, "session.prompt", { input: text, requestId: crypto.randomUUID(), turnId, wait: false }, id, turnId);
+				setMessages((current) => [...current, { id: Number.MAX_SAFE_INTEGER, role: "user", text, files: filesOf(prompt) }]);
+				await rpc(agent, "session.prompt", { input: prompt, requestId: crypto.randomUUID(), turnId, wait: false }, id, turnId);
+				files.clear();
 			}
 			const started = Date.now();
 			while (Date.now() - started < WAIT_MS) {
@@ -122,6 +159,8 @@ export function TestPanel({
 	const restart = () => {
 		if (opened.current !== undefined) void rpc(agent, "session.close", {}, opened.current).catch(() => undefined);
 		opened.current = undefined;
+		session.current = undefined;
+		for (const file of files.attachments) files.remove(file);
 		setSessionId(undefined);
 		setSimulate(undefined);
 		setMarks({});
@@ -160,6 +199,7 @@ export function TestPanel({
 					message.role === "user" ? (
 						<div key={`u${message.id}`} className="skill-test-user">
 							{message.text}
+							<MessageFiles {...(message.files === undefined ? {} : { files: message.files })} />
 						</div>
 					) : message.role === "assistant" ? (
 						<div key={`a${message.id}`} className="skill-test-agent">
@@ -185,8 +225,15 @@ export function TestPanel({
 				{error !== undefined && <div className="danger-text">{error}</div>}
 				<div ref={end} />
 			</div>
+			<AttachedFiles attachments={files.attachments} disabled={running} onRemove={files.remove} />
 			<form
 				className="skill-test-input"
+				onDragOver={(e) => canAttach && e.preventDefault()}
+				onDrop={(e) => {
+					if (!canAttach) return;
+					e.preventDefault();
+					void attach(Array.from(e.dataTransfer.files));
+				}}
 				onSubmit={(e) => {
 					e.preventDefault();
 					void send();
@@ -197,6 +244,7 @@ export function TestPanel({
 					value={input}
 					placeholder={t("Ask what a user would ask")}
 					onChange={(e) => setInput(e.target.value)}
+					onPaste={(e) => e.clipboardData.files.length > 0 && void attach(Array.from(e.clipboardData.files))}
 					onKeyDown={(e) => {
 						if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
 							e.preventDefault();
@@ -205,7 +253,25 @@ export function TestPanel({
 					}}
 					data-testid="skill-test-input"
 				/>
-				<button type="submit" className="primary small" disabled={running || input.trim() === "" || (start !== undefined && sessionId !== undefined)} aria-label={t("Send")} data-testid="skill-test-send">
+				{canAttach && (
+					<>
+						<button type="button" className="ghost small" disabled={running} aria-label={t("Attach a file")} title={t("Attach a file")} onClick={() => picker.current?.click()}>
+							<Paperclip size={14} aria-hidden="true" />
+						</button>
+						<input
+							ref={picker}
+							type="file"
+							multiple
+							hidden
+							data-testid="skill-test-file"
+							onChange={(e) => {
+								void attach(Array.from(e.target.files ?? []));
+								e.target.value = "";
+							}}
+						/>
+					</>
+				)}
+				<button type="submit" className="primary small" disabled={!canSend} aria-label={t("Send")} data-testid="skill-test-send">
 					<Send size={14} aria-hidden="true" />
 				</button>
 			</form>
